@@ -8,7 +8,7 @@ import type { CalEvent, ChatDetail } from "../types";
 import { TagPicker } from "./editors";
 import { useTagColor } from "./Tags";
 import { Back, Plus } from "./Icons";
-import { Modal, toast } from "./ui";
+import { Modal, ask, toast } from "./ui";
 
 // Календарь группы: месяц с отметками событий и список событий выбранного дня.
 // Событие для всех или для сотрудников с нужными тегами (отдел, особый тег).
@@ -59,7 +59,7 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
     }
   }
   async function remove() {
-    if (!ev || !window.confirm(`Удалить событие «${ev.title}»?`)) return;
+    if (!ev || !await ask(`Удалить событие «${ev.title}»?`)) return;
     try {
       await api.del(`/api/events/${ev.id}`);
       onDone();

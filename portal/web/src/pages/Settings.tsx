@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
 import { Back, Logout, Shield } from "../components/Icons";
-import { Avatar, Toggle, toast } from "../components/ui";
+import { Avatar, Toggle, ask, toast } from "../components/ui";
 import Companies from "../components/Companies";
 import { TagPicker, UserTags } from "../components/Tags";
 import { useStore } from "../store";
@@ -77,7 +77,7 @@ export default function SettingsPage() {
   }
 
   async function revoke(d: Device) {
-    if (!window.confirm(d.current ? "Выйти на этом устройстве?" : `Завершить сеанс: ${deviceName(d.user_agent)}?`)) return;
+    if (!await ask(d.current ? "Выйти на этом устройстве?" : `Завершить сеанс: ${deviceName(d.user_agent)}?`, "Выйти")) return;
     await api.del(`/api/devices/${d.id}`);
     if (d.current) window.location.replace("/");
     else loadDevices();
@@ -164,8 +164,8 @@ export default function SettingsPage() {
                 <Shield width={20} className="muted" /><div className="body">Администрирование</div>
               </div>
             )}
-            <div className="kv" style={{ cursor: "pointer", color: "var(--danger)" }} onClick={() => {
-              if (window.confirm("Выйти из портала на этом устройстве?"))
+            <div className="kv" style={{ cursor: "pointer", color: "var(--danger)" }} onClick={async () => {
+              if (await ask("Выйти из портала на этом устройстве?", "Выйти"))
                 api.post("/api/auth/logout").finally(() => window.location.replace("/"));
             }}>
               <Logout width={20} /><div className="body">Выйти</div>

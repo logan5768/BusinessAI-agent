@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Back, Copy, Lock, QrIcon, Shield, Trash } from "../components/Icons";
 import { GroupEditor, TopicEditor } from "../components/editors";
-import { Avatar, Modal, Toggle, TopicIcon, toast } from "../components/ui";
+import { Avatar, Modal, Toggle, TopicIcon, ask, toast } from "../components/ui";
 import { useStore } from "../store";
 import { PALETTE, UserTags, useTagColor } from "../components/Tags";
 import type { Company } from "../types";
@@ -136,8 +136,8 @@ function Users({ tagList }: { tagList: NonNullable<Company["tags"]> }) {
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   {!u.blocked && <button className="btn flat" onClick={() => personalQr(u)}><QrIcon width={16} /> Личный QR для входа</button>}
                   {u.role !== "owner" && (
-                    <button className={`btn ${u.blocked ? "" : "danger"}`} onClick={() => {
-                      if (u.blocked || window.confirm(`Заблокировать ${u.full_name}? Все его устройства выйдут из портала.`)) patch(u, { blocked: !u.blocked });
+                    <button className={`btn ${u.blocked ? "" : "danger"}`} onClick={async () => {
+                      if (u.blocked || await ask(`Заблокировать ${u.full_name}? Все его устройства выйдут из портала.`, "Заблокировать")) patch(u, { blocked: !u.blocked });
                     }}>{u.blocked ? "Разблокировать" : "Заблокировать"}</button>
                   )}
                 </div>
@@ -207,7 +207,7 @@ function Invites() {
             </div>
             <button className="icon-btn" onClick={() => setQr(i)}><QrIcon /></button>
             {!i.revoked && <button className="icon-btn" onClick={async () => {
-              if (!window.confirm("Отозвать QR? По нему больше нельзя будет войти.")) return;
+              if (!await ask("Отозвать QR? По нему больше нельзя будет войти.", "Отозвать")) return;
               await api.del(`/api/admin/invites/${i.id}`);
               load();
             }}><Trash /></button>}
@@ -379,8 +379,8 @@ function Tags() {
               </div>
               {!locked && <>
                 <button className="btn flat" onClick={() => setEdit({ name: t.name, value: t.name })}>Переименовать</button>
-                <button className="btn flat" style={{ color: "var(--danger)" }} onClick={() => {
-                  if (window.confirm(`Удалить тег «${t.name}»? Он снимется с сотрудников; топик отдела станет обычным топиком.`))
+                <button className="btn flat" style={{ color: "var(--danger)" }} onClick={async () => {
+                  if (await ask(`Удалить тег «${t.name}»? Он снимется с сотрудников; топик отдела станет обычным топиком.`))
                     run(() => api.del(`/api/admin/tags/${encodeURIComponent(t.name)}`));
                 }}>Удалить</button>
               </>}

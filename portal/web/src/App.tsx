@@ -3,7 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import ChatView from "./components/ChatView";
 import Sidebar from "./components/Sidebar";
-import { Spinner, Toasts } from "./components/ui";
+import { Spinner, Asks, Toasts } from "./components/ui";
 import Admin from "./pages/Admin";
 import Join from "./pages/Join";
 import SettingsPage from "./pages/Settings";
@@ -52,6 +52,7 @@ export default function App() {
         <Route path="*" element={<Shell />} />
       </Routes>
       <Toasts />
+      <Asks />
     </BrowserRouter>
   );
 }

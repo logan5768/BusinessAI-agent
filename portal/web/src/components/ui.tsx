@@ -134,6 +134,29 @@ const useToast = create<{ text: string | null; show(t: string): void }>((set) =>
 
 export const toast = (text: string) => useToast.getState().show(text);
 
+/** Подтверждение внутри портала (системный confirm() в приложениях и встроенных браузерах часто молча отвечает «нет»). */
+type Ask = { text: string; ok: string; resolve: (v: boolean) => void };
+const useAsk = create<{ q: Ask | null }>(() => ({ q: null }));
+export function ask(text: string, ok = "Удалить"): Promise<boolean> {
+  return new Promise((resolve) => {
+    useAsk.getState().q?.resolve(false);
+    useAsk.setState({ q: { text, ok, resolve } });
+  });
+}
+export function Asks() {
+  const q = useAsk((s) => s.q);
+  if (!q) return null;
+  const done = (v: boolean) => { useAsk.setState({ q: null }); q.resolve(v); };
+  return (
+    <Modal onClose={() => done(false)} actions={<>
+      <button className="btn flat" onClick={() => done(false)}>Отмена</button>
+      <button className="btn danger" autoFocus onClick={() => done(true)}>{q.ok}</button>
+    </>}>
+      <p className="ask-text">{q.text}</p>
+    </Modal>
+  );
+}
+
 export function Toasts() {
   const text = useToast((s) => s.text);
   return text ? <div className="toast">{text}</div> : null;

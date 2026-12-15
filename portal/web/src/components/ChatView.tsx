@@ -16,7 +16,7 @@ import Calendar, { eventWhen } from "./Calendar";
 import { GroupEditor, TopicEditor } from "./editors";
 import { UserTags } from "./Tags";
 import MessageItem from "./MessageItem";
-import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast, useLongPress } from "./ui";
+import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, ask, toast, useLongPress } from "./ui";
 
 const EMPTY: Message[] = [];
 
@@ -122,10 +122,11 @@ function TopicList({ chat }: { chat: ChatDetail }) {
           </MenuItem>
           {chat.can_manage && <MenuItem icon={<Edit />} onClick={() => { setEditTopic(menu.t); setMenu(null); }}>Изменить</MenuItem>}
           {chat.can_manage && (
-            <MenuItem danger icon={<Trash />} onClick={() => {
-              if (window.confirm(`Удалить топик «${menu.t.title}» вместе со всеми сообщениями и файлами? Это нельзя отменить.`))
-                act(() => api.del(`/api/admin/topics/${menu.t.id}`), "Топик удалён");
-              else setMenu(null);
+            <MenuItem danger icon={<Trash />} onClick={async () => {
+              const t = menu.t;
+              setMenu(null);
+              if (await ask(`Удалить топик «${t.title}» вместе со всеми сообщениями и файлами? Это нельзя отменить.`))
+                act(() => api.del(`/api/admin/topics/${t.id}`), "Топик удалён");
             }}>Удалить</MenuItem>
           )}
         </Menu>
@@ -509,9 +510,10 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
             <MenuItem icon={<Edit />} onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}>Изменить</MenuItem>
           )}
           {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (me.admin && isGroup)) && (
-            <MenuItem danger icon={<Trash />} onClick={() => {
-              if (window.confirm("Удалить сообщение для всех?")) act(() => api.del(`/api/messages/${menu.m.id}`));
-              else setMenu(null);
+            <MenuItem danger icon={<Trash />} onClick={async () => {
+              const id = menu.m.id;
+              setMenu(null);
+              if (await ask("Удалить сообщение для всех?")) act(() => api.del(`/api/messages/${id}`));
             }}>Удалить</MenuItem>
           )}
         </Menu>

@@ -5,7 +5,7 @@ import { Emoji } from "../emoji";
 import { useStore } from "../store";
 import EmojiPicker from "./EmojiPicker";
 import { Smile } from "./Icons";
-import { Modal, Toggle, toast } from "./ui";
+import { Modal, Toggle, ask, toast } from "./ui";
 
 export interface TopicFields {
   id?: number;
@@ -78,7 +78,7 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
     }
   }
   async function remove() {
-    if (!t.id || !window.confirm(`Удалить топик «${t.title}» вместе со всеми сообщениями и файлами? Это нельзя отменить.`)) return;
+    if (!t.id || !await ask(`Удалить топик «${t.title}» вместе со всеми сообщениями и файлами? Это нельзя отменить.`)) return;
     try {
       await api.del(`/api/admin/topics/${t.id}`);
       toast("Топик удалён");
