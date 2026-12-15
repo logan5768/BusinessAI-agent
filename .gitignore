@@ -1,0 +1,25 @@
+# Секреты
+.env
+*.session
+*.session-journal
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Данные и логи бота
+data/
+logs/
+*.log
+*.db
+*.sqlite3
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+
+
+# Настройки конкретной компании (пример — config/company.example.yaml)
+config/company.yaml

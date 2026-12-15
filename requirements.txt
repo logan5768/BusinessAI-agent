@@ -1,0 +1,6 @@
+aiogram==3.34.0
+python-dotenv==1.2.4
+telethon==1.46.0
+qrcode==8.2
+pypng==0.20220715.0
+PyYAML==6.0.2

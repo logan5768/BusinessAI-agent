@@ -1,0 +1,15 @@
+# Запуск: docker compose up -d --build
+# Логи:   docker compose logs -f bot
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
+      args:
+        AGENT_CLI_INSTALL: ${AGENT_CLI_INSTALL:-}
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config/company.yaml:/app/config/company.yaml:ro
