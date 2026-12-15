@@ -8,3 +8,4 @@ PyYAML==6.0.2
 qrcode==8.2
 pypng==0.20220715.0
 pillow==13.0.0
+pywebpush==2.5.0

@@ -5,11 +5,11 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import chats, db
+from . import chats, db, push  # noqa: F401 — push регистрирует обработчик сообщений
 from .company import company
 from .routers import admin, auth
 from .routers import chats as chats_router
-from .routers import features
+from .routers import features, notify
 from .settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -32,6 +32,7 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(chats_router.router)
 app.include_router(features.router)
+app.include_router(notify.router)
 
 
 @app.get("/api/health")

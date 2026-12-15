@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import chats as C
+from .. import push
 from ..company import company
 from ..db import Session, get_session
 from ..deps import current_user
@@ -81,10 +82,11 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
     await session.refresh(chat, ["topics"])
     out = await chat_summary(session, user, chat)
     out["can_write"] = C.can_write(user, chat, None) if chat.kind != "group" else None
+    out["push"] = await push.effective_push(session, user, chat, None) if chat.kind != "group" else None
     out["topics"] = [{
         "id": t.id, "title": t.title, "unread": await C.unread_count(session, user, chat, t),
         "can_write": C.can_write(user, chat, t), "inbox": bool(t.inbox_tags), "assistant": t.assistant,
-        "loud": t.loud, "write_tags": t.write_tags,
+        "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
     } for t in chat.topics] if chat.kind == "group" else []
     out["members"] = len(await C.chat_member_ids(session, chat.id))
     return out
