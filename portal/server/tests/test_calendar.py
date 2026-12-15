@@ -17,10 +17,10 @@ async def test_events_by_tags(owner, make_client):
                          json={"title": "Инвентаризация", "starts_at": iso(2), "tags": ["Склад", "нет такого"]})
     inv = r.json()
     assert inv["tags"] == ["Склад"]
-    # все видят все события; свои (для всех и своего тега) — mine
+    # все видят все события; mine — только события своего тега
     mine = lambda c: [(e["title"], e["mine"]) for e in c]   # noqa: E731
-    assert mine((await a.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", True), ("Инвентаризация", True)]
-    assert mine((await b.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", True), ("Инвентаризация", False)]
+    assert mine((await a.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", False), ("Инвентаризация", True)]
+    assert mine((await b.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", False), ("Инвентаризация", False)]
     assert (await a.get(f"/api/chats/{g['id']}")).json()["next_event"]["title"] == "Собрание"
 
     # сотрудник отмечает события только своим тегом
@@ -75,8 +75,8 @@ async def test_assistant_sees_calendar_as_requester(owner, make_client):
     kot = make_client()
     kot.headers["Authorization"] = "Bearer kot1-secret"
     seen = lambda r: [(e["title"], e["mine"]) for e in r.json()]   # noqa: E731
-    assert seen(await kot.get("/api/worker/events", params={"user_id": ma["id"]})) == [("Всем", True), ("Складу", True)]
-    assert seen(await kot.get("/api/worker/events", params={"user_id": mb["id"]})) == [("Всем", True), ("Складу", False)]
+    assert seen(await kot.get("/api/worker/events", params={"user_id": ma["id"]})) == [("Всем", False), ("Складу", True)]
+    assert seen(await kot.get("/api/worker/events", params={"user_id": mb["id"]})) == [("Всем", False), ("Складу", False)]
 
 
 async def test_local_time_is_stored_as_utc(owner, make_client):

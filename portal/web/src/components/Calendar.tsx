@@ -111,11 +111,14 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
       const c = colorOf(e);
       seen.set(c, (seen.get(c) || false) || e.mine);
     }
-    const parts = [...seen].map(([c, mine]) => (mine ? c : `color-mix(in srgb, ${c} 32%, transparent)`));
+    // свой тег — сплошной цвет; для всех и чужие теги — прозрачный оттенок с цветной рамкой
+    const parts = [...seen].map(([c, mine]) => (mine ? c : `color-mix(in srgb, ${c} 18%, transparent)`));
     const step = 100 / parts.length;
     const background = parts.length === 1 ? parts[0]
       : `linear-gradient(135deg, ${parts.map((p, i) => `${p} ${i * step}% ${(i + 1) * step}%`).join(", ")})`;
-    return { style: { background }, solid: [...seen.values()].some(Boolean) };
+    const solid = [...seen.values()].some(Boolean);
+    const ring = solid ? undefined : `inset 0 0 0 1.5px color-mix(in srgb, ${[...seen.keys()][0]} 55%, transparent)`;
+    return { style: { background, boxShadow: ring }, solid };
   };
   const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [day, setDay] = useState(today);
@@ -189,7 +192,7 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
               </div>
             ))}
           </div>
-          <p className="hint center">Сплошной цвет — события вашего тега и для всех, полупрозрачный — других отделов. Отмечайте события своим тегом. Кот ИИ тоже знает календарь.</p>
+          <p className="hint center">Сплошной цвет — события вашего тега, прозрачный — для всех и других отделов. Отмечайте события своим тегом. Кот ИИ тоже знает календарь.</p>
         </div>
       </div>
       {edit && <EventEditor chat={chat} ev={edit === "new" ? null : edit} day={day} onClose={() => setEdit(null)} onDone={done} />}

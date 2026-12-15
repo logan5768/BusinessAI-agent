@@ -391,7 +391,7 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .cal-grid button:hover { background: var(--bg-hover); }
 .cal-grid button.other { color: var(--text2); opacity: 0.5; }
 .cal-grid button.today { color: var(--accent); font-weight: 700; }
-.cal-grid button.sel { box-shadow: inset 0 0 0 2px var(--text); }
+.cal-grid button.sel { outline: 2px solid var(--text); outline-offset: -2px; }
 .cal-grid button.busy { font-weight: 600; }
 .cal-grid button.busy.solid { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
 .cal-grid button.busy:hover { filter: brightness(1.05); }
