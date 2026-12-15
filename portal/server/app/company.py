@@ -11,6 +11,7 @@ from .settings import settings
 @dataclass(frozen=True)
 class TopicSeed:
     title: str
+    icon: str | None = None
     write: tuple[str, ...] = ()
     inbox: tuple[str, ...] = ()
     assistant: bool = False
@@ -57,7 +58,7 @@ def _load(path: Path) -> Company:
             GroupSeed(
                 key=g["key"], title=g["title"], level=int(g.get("level", 1)),
                 topics=tuple(TopicSeed(
-                    title=t["title"], write=tuple(t.get("write", [])), inbox=tuple(t.get("inbox", [])),
+                    title=t["title"], icon=t.get("icon"), write=tuple(t.get("write", [])), inbox=tuple(t.get("inbox", [])),
                     assistant=bool(t.get("assistant")), loud=bool(t.get("loud")),
                 ) for t in g.get("topics", [])),
             ) for g in raw.get("groups", [])

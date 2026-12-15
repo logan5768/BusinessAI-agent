@@ -170,6 +170,7 @@ class Topic(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(80))
+    icon: Mapped[str | None] = mapped_column(String(16))               # эмодзи топика
     position: Mapped[int] = mapped_column(Integer, default=0)
     write_tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # писать могут только эти теги и админы
     inbox_tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # приём: видят автор и эти теги

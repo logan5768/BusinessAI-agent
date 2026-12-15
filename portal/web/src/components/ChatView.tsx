@@ -8,18 +8,16 @@ import { dayLabel, lastSeen, plural, preview, sameDay } from "../util";
 import { chatAvatar } from "./Sidebar";
 import Composer from "./Composer";
 import {
-  Back, Bell, BellOff, Bot, Close, Copy, Down, Download, Edit, Forward, Hash, Inbox, Megaphone, Pin, Reply, Trash, Users,
+  Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Reply, Trash, Users,
 } from "./Icons";
 import MessageItem from "./MessageItem";
-import { Avatar, Menu, MenuItem, Modal, Spinner, toast } from "./ui";
+import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast } from "./ui";
 
 const EMPTY: Message[] = [];
 
-function topicIcon(t: Topic) {
-  if (t.loud) return <Megaphone />;
-  if (t.inbox) return <Inbox />;
-  if (t.assistant) return <Bot />;
-  return <Hash />;
+function topicIcon(t: Topic, size = 40) {
+  const emoji = useStore.getState().company?.assistants?.["1"]?.emoji;
+  return <TopicIcon topic={t} size={size} assistantEmoji={emoji} />;
 }
 
 async function setPush(chatId: number, topicId: number | null, push: boolean) {
@@ -47,7 +45,7 @@ function TopicList({ chat }: { chat: ChatDetail }) {
           <div className="card-box">
             {chat.topics.map((t) => (
               <div key={t.id} className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)}>
-                <div className="avatar" style={{ width: 40, height: 40, background: "var(--accent-soft)", color: "var(--accent)" }}>{topicIcon(t)}</div>
+                {topicIcon(t, 44)}
                 <div className="body">
                   <div className="line"><span className="name">{t.title}</span>{!t.push && <BellOff width={14} className="muted" />}</div>
                   <div className="sub">
@@ -119,7 +117,7 @@ function ForwardDialog({ msg, onClose }: { msg: Message; onClose: () => void }) 
       {group
         ? group.topics.filter((t) => t.can_write).map((t) => (
             <div key={t.id} className="row" style={{ margin: 0 }} onClick={() => send(group.id, t.id)}>
-              <span className="muted">{topicIcon(t)}</span><div className="body"><div className="name">{t.title}</div></div>
+              {topicIcon(t, 36)}<div className="body"><div className="name">{t.title}</div></div>
             </div>
           ))
         : chats.map((c) => (
@@ -324,7 +322,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
     <>
       <div className="header">
         <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>
-        {topic ? <div className="avatar" style={{ width: 40, height: 40, background: "var(--accent-soft)", color: "var(--accent)" }}>{topicIcon(topic)}</div> : chatAvatar(chat, 40)}
+        {topic ? topicIcon(topic, 40) : chatAvatar(chat, 40)}
         <div className="title"><b>{topic ? topic.title : chat.title}</b><small className={nowTyping.length ? "active" : ""}>{subtitle}</small></div>
         {chat.kind !== "service" && (
           <button className="icon-btn" title={pushOn ? "Выключить уведомления" : "Включить уведомления"} onClick={() => setPush(chat.id, topicId, !pushOn)}>

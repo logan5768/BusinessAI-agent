@@ -1,0 +1,8 @@
+web/node_modules
+web/dist
+server/data
+server/tests
+**/__pycache__
+**/.pytest_cache
+deploy
+config/company.yaml

@@ -28,7 +28,7 @@ _wakeup: dict[int, asyncio.Event] = defaultdict(asyncio.Event)
 
 def chat_level(chat: Chat) -> int | None:
     if chat.kind == "assistant":
-        return int(chat.key.split(":")[1])
+        return chat.level   # уровень помощника, который сейчас отвечает в чате
     if chat.kind == "group":
         return chat.level
     return None   # личные и служебные чаты помощникам недоступны

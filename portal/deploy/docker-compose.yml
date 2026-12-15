@@ -1,0 +1,89 @@
+# Портал целиком: база, сервер с веб-интерфейсом, HTTPS (Caddy) и два независимых ИИ помощника.
+#   cp .env.example .env && cp kot1.env.example kot1.env && cp kot2.env.example kot2.env   # заполнить
+#   docker compose up -d --build
+#   docker compose exec server python -m app.cli init-owner                              # QR владельца
+name: portal
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
+      interval: 5s
+      retries: 20
+
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://portal:${POSTGRES_PASSWORD}@db/portal
+    volumes:
+      # вложения хранятся раздельно по уровням доступа
+      - files-level1:/data/files/level1
+      - files-level2:/data/files/level2
+      - ../config:/config:ro
+    ports:
+      - "127.0.0.1:8000:8000"   # только локально на сервере (обслуживание); снаружи — через Caddy
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - server
+
+  # Два помощника — два контейнера. Каждому подключён только его домик и только его ключи.
+  kot1:
+    build:
+      context: ../kot
+      args:
+        AGENT_CLI_INSTALL: ${AGENT_CLI_INSTALL:-}
+    restart: unless-stopped
+    env_file: kot1.env
+    environment:
+      PORTAL_URL: http://server:8000
+    volumes:
+      - house-level1:/house
+    depends_on:
+      - server
+
+  kot2:
+    build:
+      context: ../kot
+      args:
+        AGENT_CLI_INSTALL: ${AGENT_CLI_INSTALL:-}
+    restart: unless-stopped
+    env_file: kot2.env
+    environment:
+      PORTAL_URL: http://server:8000
+    volumes:
+      - house-level2:/house
+    depends_on:
+      - server
+
+volumes:
+  pgdata:
+  files-level1:
+  files-level2:
+  caddy-data:
+  house-level1:
+  house-level2:

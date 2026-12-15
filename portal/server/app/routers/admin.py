@@ -209,6 +209,7 @@ async def new_group(form: GroupForm, admin: User = Depends(require_admin),
 
 class TopicForm(BaseModel):
     title: str | None = None
+    icon: str | None = None
     write_tags: list[str] | None = None
     inbox_tags: list[str] | None = None
     assistant: bool | None = None
@@ -223,7 +224,8 @@ async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require
     if chat is None or chat.kind != "group":
         raise HTTPException(404, "Нет такой группы")
     t = await chats.create_topic(session, chat, form.title or "", write_tags=form.write_tags or [],
-                                 inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud))
+                                 inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud),
+                                 icon=form.icon)
     return chats.topic_payload(t)
 
 

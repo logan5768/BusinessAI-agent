@@ -1,0 +1,168 @@
+"""«Домик» помощника: всё, к чему у него есть доступ, — и только это.
+
+  files/    файлы из чатов своего уровня (складывает сам помощник)
+  secrets/  ключи к документам компании своего уровня (connectors.yaml), kot.env
+  memory/   память отделов
+  skills/   навыки (инструкции)
+  work/     пустая рабочая папка ИИ-агента
+  house.db  индекс файлов, контекст ответов, черновики, ожидания уточнений
+"""
+
+import json
+import re
+import sqlite3
+import uuid
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .extract import extract
+
+MEMORY_LIMIT = 6000
+SKILL_LIMIT = 8000
+
+
+def safe_name(name: str) -> str:
+    clean = re.sub(r"[^\w \-.]", "", name or "", flags=re.UNICODE).strip(" .")[:80]
+    return clean or "file"
+
+
+class House:
+    def __init__(self, root: Path):
+        self.root = root
+        for d in ("files", "secrets", "memory", "skills", "work"):
+            (root / d).mkdir(parents=True, exist_ok=True)
+        self.db_path = root / "house.db"
+        with closing(self._conn()) as c, c:
+            c.executescript("""
+            CREATE TABLE IF NOT EXISTS files (
+                id INTEGER PRIMARY KEY, attachment_id INTEGER UNIQUE, filename TEXT, path TEXT,
+                place TEXT, sender TEXT, created_at TEXT, text TEXT);
+            CREATE TABLE IF NOT EXISTS answers (
+                answer_id INTEGER PRIMARY KEY, task_id INTEGER, user_id INTEGER, chat_id INTEGER,
+                topic_id INTEGER, prompt TEXT, created_at TEXT DEFAULT (datetime('now')));
+            CREATE TABLE IF NOT EXISTS drafts (
+                id INTEGER PRIMARY KEY, request TEXT, kind TEXT, body TEXT, requester_id INTEGER,
+                chat_id INTEGER, topic_id INTEGER, preview_id INTEGER, status TEXT DEFAULT 'new');
+            CREATE TABLE IF NOT EXISTS pending (
+                chat_id INTEGER, topic_id INTEGER, user_id INTEGER, kind TEXT, ref INTEGER, ask_id INTEGER,
+                PRIMARY KEY (chat_id, topic_id, user_id));
+            CREATE TABLE IF NOT EXISTS processed (task_id INTEGER PRIMARY KEY);
+            """)
+
+    def _conn(self) -> sqlite3.Connection:
+        c = sqlite3.connect(self.db_path)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def q(self, sql: str, args=()) -> list[sqlite3.Row]:
+        with closing(self._conn()) as c, c:
+            return c.execute(sql, args).fetchall()
+
+    def x(self, sql: str, args=()) -> int:
+        with closing(self._conn()) as c, c:
+            return c.execute(sql, args).lastrowid
+
+    # --- обработанные задачи (не отвечать дважды после перезапуска) ---------------------
+    def seen(self, task_id: int) -> bool:
+        return bool(self.q("SELECT 1 FROM processed WHERE task_id = ?", (task_id,)))
+
+    def mark(self, task_id: int) -> None:
+        self.x("INSERT OR IGNORE INTO processed (task_id) VALUES (?)", (task_id,))
+
+    # --- файлы -----------------------------------------------------------------------
+    def store_file(self, attachment_id: int, filename: str, data: bytes, place: str, sender: str,
+                   created_at: str) -> int:
+        existing = self.q("SELECT id FROM files WHERE attachment_id = ?", (attachment_id,))
+        if existing:
+            return existing[0]["id"]
+        d = datetime.now(timezone.utc)
+        rel = Path("files") / f"{d:%Y}" / f"{d:%m}" / f"{uuid.uuid4().hex[:8]}-{safe_name(filename)}"
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return self.x("INSERT INTO files (attachment_id, filename, path, place, sender, created_at, text) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (attachment_id, filename, str(rel), place, sender, created_at, extract(filename, data)))
+
+    def search_files(self, query: str, limit: int = 20) -> list[dict]:
+        words = [w.casefold() for w in re.findall(r"\w+", query) if len(w) > 1]
+        if not words:
+            return []
+        out = []
+        for r in self.q("SELECT id, filename, place, sender, created_at, text FROM files ORDER BY id DESC"):
+            hay = f"{r['filename']} {r['place']} {r['text'] or ''}".casefold()
+            score = sum(hay.count(w[:-2] if len(w) > 5 else w) for w in words)
+            if score:
+                i = hay.find(words[0][:-2] if len(words[0]) > 5 else words[0])
+                snippet = (r["text"] or "")[max(0, i - 80): i + 160].replace("\n", " ") if i >= 0 else ""
+                out.append({"id": r["id"], "filename": r["filename"], "place": r["place"], "sender": r["sender"],
+                            "created_at": r["created_at"], "snippet": snippet, "score": score})
+        return sorted(out, key=lambda x: -x["score"])[:limit]
+
+    def read_file(self, file_id: int, limit: int = 30000) -> dict | None:
+        rows = self.q("SELECT id, filename, place, sender, created_at, text FROM files WHERE id = ?", (file_id,))
+        if not rows:
+            return None
+        r = dict(rows[0])
+        r["text"] = (r["text"] or "")[:limit]
+        return r
+
+    # --- память отделов и навыки -----------------------------------------------------------
+    def _memory_file(self, dept: str) -> Path:
+        return self.root / "memory" / f"{safe_name(dept or 'Без отдела')}.md"
+
+    def memory(self, dept: str) -> list[str]:
+        f = self._memory_file(dept)
+        return [l[2:] for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("- ")] if f.exists() else []
+
+    def set_memory(self, dept: str, lines: list[str]) -> None:
+        self._memory_file(dept).write_text("".join(f"- {l}\n" for l in lines), encoding="utf-8")
+
+    def skills(self) -> list[tuple[str, str]]:
+        out = []
+        for f in sorted((self.root / "skills").glob("*.md")):
+            out.append((f.stem, f.read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ").strip()))
+        return out
+
+    def skill_path(self, name: str) -> Path:
+        return self.root / "skills" / f"{safe_name(name)}.md"
+
+    # --- ответы, черновики, ожидания ------------------------------------------------------------
+    def save_answer(self, answer_id, task_id, user_id, chat_id, topic_id, prompt) -> None:
+        self.x("INSERT OR REPLACE INTO answers (answer_id, task_id, user_id, chat_id, topic_id, prompt) "
+               "VALUES (?, ?, ?, ?, ?, ?)", (answer_id, task_id, user_id, chat_id, topic_id or 0, prompt))
+
+    def answer(self, answer_id: int) -> sqlite3.Row | None:
+        rows = self.q("SELECT * FROM answers WHERE answer_id = ?", (answer_id,))
+        return rows[0] if rows else None
+
+    def drop_answer(self, answer_id: int) -> None:
+        self.x("DELETE FROM answers WHERE answer_id = ?", (answer_id,))
+
+    def add_draft(self, request: str, kind: str, body: dict, requester_id: int) -> int:
+        return self.x("INSERT INTO drafts (request, kind, body, requester_id) VALUES (?, ?, ?, ?)",
+                      (request, kind, json.dumps(body, ensure_ascii=False), requester_id))
+
+    def drafts_for(self, request: str) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM drafts WHERE request = ? AND status = 'new' ORDER BY id", (request,))
+
+    def draft(self, draft_id: int) -> sqlite3.Row | None:
+        rows = self.q("SELECT * FROM drafts WHERE id = ?", (draft_id,))
+        return rows[0] if rows else None
+
+    def set_draft(self, draft_id: int, **fields) -> None:
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        self.x(f"UPDATE drafts SET {cols} WHERE id = ?", (*fields.values(), draft_id))
+
+    def set_pending(self, chat_id, topic_id, user_id, kind, ref, ask_id) -> None:
+        self.x("INSERT OR REPLACE INTO pending VALUES (?, ?, ?, ?, ?, ?)",
+               (chat_id, topic_id or 0, user_id, kind, ref, ask_id))
+
+    def pop_pending(self, chat_id, topic_id, user_id) -> sqlite3.Row | None:
+        rows = self.q("SELECT * FROM pending WHERE chat_id = ? AND topic_id = ? AND user_id = ?",
+                      (chat_id, topic_id or 0, user_id))
+        if rows:
+            self.x("DELETE FROM pending WHERE chat_id = ? AND topic_id = ? AND user_id = ?",
+                   (chat_id, topic_id or 0, user_id))
+        return rows[0] if rows else None

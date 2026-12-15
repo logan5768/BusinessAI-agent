@@ -14,6 +14,21 @@ export function Avatar({ id, name, size = 48, online, emoji }: {
   );
 }
 
+/** Иконка топика: эмодзи на мягком цветном фоне или первая буква на цветном «облачке». */
+export function TopicIcon({ topic, size = 40, assistantEmoji }: {
+  topic: { id: number; title: string; icon?: string | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
+  size?: number; assistantEmoji?: string;
+}) {
+  const color = colorFor(topic.id * 7 + 3);
+  const emoji = topic.icon || (topic.loud ? "📢" : topic.inbox ? "📥" : topic.assistant ? assistantEmoji || "🤖" : "");
+  return (
+    <div className="topic-icon" style={{ width: size, height: size, background: emoji ? `${color}2e` : color }}>
+      {emoji ? <span style={{ fontSize: size * 0.52 }}>{emoji}</span>
+        : <b style={{ fontSize: size * 0.42 }}>{(topic.title.trim()[0] || "#").toUpperCase()}</b>}
+    </div>
+  );
+}
+
 export function Modal({ title, children, actions, onClose }: {
   title?: string; children: ReactNode; actions?: ReactNode; onClose: () => void;
 }) {

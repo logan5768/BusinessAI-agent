@@ -1,0 +1,5 @@
+# Автоматический HTTPS (Let's Encrypt) для домена портала. PORTAL_DOMAIN задаётся в .env.
+{$PORTAL_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy server:8000
+}

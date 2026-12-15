@@ -1,0 +1,314 @@
+"""Инструменты помощника. Набор зависит от того, кто спрашивает:
+
+  всем                         — топики и сообщения групп (в пределах уровня помощника), поиск,
+                                 сотрудники, файлы домика, документы компании, память отдела, навыки;
+  второй уровень и админы      — черновики постов и опросов, запись навыков;
+  админы (помощник 2 уровня)   — черновики новых групп и топиков.
+
+Черновик ничего не публикует: под ним кнопки «Отправить / Изменить / Отмена» для автора запроса.
+Права на данные проверяет сервер портала по токену помощника — инструменты не могут их обойти.
+"""
+
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from .house import MEMORY_LIMIT, SKILL_LIMIT, House
+from .portal import Portal, PortalError
+
+
+class ToolError(Exception):
+    pass
+
+
+@dataclass
+class Ctx:
+    level: int
+    request: str
+    requester: dict
+    chat: dict
+    topic: dict | None
+    portal: Portal
+    house: House
+    connectors: dict = field(default_factory=dict)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.requester.get("role") in ("owner", "admin")
+
+    @property
+    def can_publish(self) -> bool:
+        return self.requester.get("level", 1) >= 2 or self.is_admin
+
+    @property
+    def can_structure(self) -> bool:
+        return self.level >= 2 and self.is_admin
+
+    @property
+    def dept(self) -> str:
+        return self.requester.get("department") or ""
+
+    def dump(self) -> str:
+        return json.dumps({"level": self.level, "request": self.request, "requester": self.requester,
+                           "chat": self.chat, "topic": self.topic}, ensure_ascii=False)
+
+
+def norm(s) -> str:
+    return " ".join(str(s or "").casefold().replace("ё", "е").split())
+
+
+async def resolve(ctx: Ctx, group, topic=None, need_topic: bool = True) -> tuple[dict, dict | None]:
+    groups = await ctx.portal.topics()
+    key = norm(group)
+    found = [g for g in groups if str(g["id"]) == key or norm(g["title"]) == key] or \
+            [g for g in groups if key and key in norm(g["title"])]
+    if len(found) != 1:
+        raise ToolError("Уточните группу. Доступны: " + ", ".join(f"«{g['title']}»" for g in groups))
+    g = found[0]
+    if topic in (None, "") and not need_topic:
+        return g, None
+    key = norm(topic or "общий")
+    ts = [t for t in g["topics"] if str(t["id"]) == key or norm(t["title"]) == key] or \
+         [t for t in g["topics"] if key in norm(t["title"])]
+    if len(ts) != 1:
+        raise ToolError(f"Уточните топик в «{g['title']}». Доступны: " + ", ".join(f"«{t['title']}»" for t in g["topics"]))
+    return g, ts[0]
+
+
+def fmt(msgs: list[dict]) -> str:
+    if not msgs:
+        return "Сообщений нет."
+    lines = []
+    for m in msgs:
+        head = f"[#{m['id']}{', ответ на #' + str(m['reply_to_id']) if m.get('reply_to_id') else ''}] " \
+               f"{str(m['created_at'])[:16].replace('T', ' ')} {m['sender']}"
+        files = ", ".join(a["filename"] for a in m.get("attachments", []))
+        lines.append(f"{head}: {m['text']}" + (f" [файлы: {files}]" if files else ""))
+    return "\n".join(lines)
+
+
+# --- чтение -------------------------------------------------------------------------------------
+
+async def list_topics(ctx: Ctx, a: dict) -> str:
+    out = []
+    for g in await ctx.portal.topics():
+        out.append(f"Группа «{g['title']}» (уровень {g['level']}):")
+        for t in g["topics"]:
+            rules = [r for r, on in (("оповещения", t["loud"]), ("приём документов", t["inbox_tags"]),
+                                     ("здесь отвечает помощник", t["assistant"]),
+                                     ("пишут только " + ", ".join(t["write_tags"]), t["write_tags"])) if on]
+            out.append(f"  - {t['title']}" + (f" ({'; '.join(rules)})" if rules else ""))
+    return "\n".join(out) or "Групп нет."
+
+
+async def read_messages(ctx: Ctx, a: dict) -> str:
+    g, t = await resolve(ctx, a.get("group"), a.get("topic"), need_topic=False)
+    msgs = await ctx.portal.messages(g["id"], t["id"] if t else None, int(a.get("limit") or 50))
+    return f"«{g['title']}»{' › ' + t['title'] if t else ''}:\n" + fmt(msgs)
+
+
+async def search_messages(ctx: Ctx, a: dict) -> str:
+    return fmt(await ctx.portal.search(a.get("query", ""), int(a.get("limit") or 30)))
+
+
+async def list_employees(ctx: Ctx, a: dict) -> str:
+    rows = await ctx.portal.employees()
+    return "\n".join(f"{u['name']} — {u['department'] or 'без отдела'}" + (f" ({', '.join(u['tags'])})" if u["tags"] else "")
+                     for u in rows) or "Сотрудников нет."
+
+
+async def search_files(ctx: Ctx, a: dict) -> str:
+    found = ctx.house.search_files(a.get("query", ""))
+    return "\n".join(f"[файл {f['id']}] {f['filename']} — {f['place']}, {f['sender']}, {str(f['created_at'])[:10]}"
+                     + (f": …{f['snippet']}…" if f["snippet"] else "") for f in found) or "Файлов не нашлось."
+
+
+async def read_file(ctx: Ctx, a: dict) -> str:
+    f = ctx.house.read_file(int(a.get("file_id") or 0))
+    if f is None:
+        raise ToolError("Нет такого файла в домике.")
+    return f"{f['filename']} ({f['place']}, {f['sender']}):\n{f['text'] or '(текст из файла не извлекается)'}"
+
+
+async def docs_search(ctx: Ctx, a: dict) -> str:
+    out = []
+    for name, c in ctx.connectors.items():
+        if a.get("source") and norm(a["source"]) not in norm(name):
+            continue
+        try:
+            for d in await c.search(a.get("query", "")):
+                out.append(f"[{name} :: {d['id']}] {d['title']} — {d.get('snippet', '')}")
+        except Exception as e:  # noqa: BLE001
+            out.append(f"[{name}] недоступен: {e}")
+    return "\n".join(out) or "Ничего не нашлось."
+
+
+async def docs_read(ctx: Ctx, a: dict) -> str:
+    c = ctx.connectors.get(a.get("source", ""))
+    if c is None:
+        raise ToolError("Нет такого источника. Есть: " + ", ".join(ctx.connectors))
+    return (await c.read(str(a.get("id", ""))))[:30000]
+
+
+# --- память и навыки ----------------------------------------------------------------------------
+
+async def remember(ctx: Ctx, a: dict) -> str:
+    note = " ".join(str(a.get("note") or "").split())[:500]
+    if not note:
+        raise ToolError("Пустая заметка.")
+    lines = ctx.house.memory(ctx.dept)
+    if sum(map(len, lines)) + len(note) > MEMORY_LIMIT:
+        raise ToolError("Память отдела заполнена — удалите устаревшее через forget.")
+    ctx.house.set_memory(ctx.dept, lines + [note])
+    return f"Запомнил для отдела «{ctx.dept or 'Без отдела'}»."
+
+
+async def forget(ctx: Ctx, a: dict) -> str:
+    lines = ctx.house.memory(ctx.dept)
+    n = int(a.get("number") or 0)
+    if not 1 <= n <= len(lines):
+        raise ToolError("Нет заметки с таким номером.")
+    removed = lines.pop(n - 1)
+    ctx.house.set_memory(ctx.dept, lines)
+    return f"Удалил: {removed}"
+
+
+async def read_skill(ctx: Ctx, a: dict) -> str:
+    p = ctx.house.skill_path(a.get("name", ""))
+    if not p.exists():
+        raise ToolError("Нет такого навыка. Есть: " + ", ".join(n for n, _ in ctx.house.skills()))
+    return p.read_text(encoding="utf-8")
+
+
+async def save_skill(ctx: Ctx, a: dict) -> str:
+    desc, body = " ".join(str(a.get("description") or "").split()), str(a.get("content") or "").strip()
+    if not desc or not body or len(body) > SKILL_LIMIT:
+        raise ToolError(f"Нужны описание и текст навыка до {SKILL_LIMIT} символов.")
+    ctx.house.skill_path(a.get("name", "")).write_text(f"# {desc}\n\n{body}\n", encoding="utf-8")
+    return "Навык сохранён — помощник будет применять его для всех сотрудников."
+
+
+async def delete_skill(ctx: Ctx, a: dict) -> str:
+    p = ctx.house.skill_path(a.get("name", ""))
+    if not p.exists():
+        raise ToolError("Нет такого навыка.")
+    p.unlink()
+    return "Навык удалён."
+
+
+# --- черновики ----------------------------------------------------------------------------------
+
+async def draft_post(ctx: Ctx, a: dict) -> str:
+    text = str(a.get("text") or "").strip()
+    if not text or len(text) > 4000:
+        raise ToolError("Текст поста: от 1 до 4000 символов.")
+    g, t = await resolve(ctx, a.get("group"), a.get("topic"))
+    ctx.house.add_draft(ctx.request, "post", {"chat_id": g["id"], "topic_id": t["id"], "where": f"{g['title']} › {t['title']}",
+                                              "text": text}, ctx.requester["id"])
+    return f"Черновик поста для «{g['title']} › {t['title']}» готов — автор запроса отправит его кнопкой."
+
+
+async def draft_poll(ctx: Ctx, a: dict) -> str:
+    q = str(a.get("question") or "").strip()
+    opts = [str(o).strip()[:100] for o in a.get("options") or [] if str(o).strip()]
+    if not q or len(q) > 300 or not 2 <= len(opts) <= 12:
+        raise ToolError("Нужен вопрос до 300 символов и 2–12 вариантов.")
+    g, t = await resolve(ctx, a.get("group"), a.get("topic"))
+    ctx.house.add_draft(ctx.request, "poll", {"chat_id": g["id"], "topic_id": t["id"], "where": f"{g['title']} › {t['title']}",
+                                              "question": q, "options": opts, "anonymous": bool(a.get("anonymous")),
+                                              "multiple": bool(a.get("multiple"))}, ctx.requester["id"])
+    return f"Черновик опроса для «{g['title']} › {t['title']}» готов — автор запроса отправит его кнопкой."
+
+
+async def draft_group(ctx: Ctx, a: dict) -> str:
+    title, level = str(a.get("title") or "").strip(), int(a.get("level") or 1)
+    if not title or level not in (1, 2):
+        raise ToolError("Нужны название и уровень 1 или 2.")
+    ctx.house.add_draft(ctx.request, "group", {"title": title, "level": level, "where": "новая группа"}, ctx.requester["id"])
+    return f"Черновик новой группы «{title}» (уровень {level}) готов — владелец подтвердит кнопкой."
+
+
+async def draft_topic(ctx: Ctx, a: dict) -> str:
+    title = str(a.get("title") or "").strip()
+    if not title:
+        raise ToolError("Нужно название топика.")
+    g, _ = await resolve(ctx, a.get("group"), need_topic=False)
+    rules = {k: a.get(k) or ([] if k.endswith("tags") else False) for k in ("write_tags", "inbox_tags", "assistant", "loud")}
+    ctx.house.add_draft(ctx.request, "topic", {"chat_id": g["id"], "title": title, "where": g["title"], **rules},
+                        ctx.requester["id"])
+    return f"Черновик топика «{title}» в «{g['title']}» готов — администратор подтвердит кнопкой."
+
+
+# --- реестр -------------------------------------------------------------------------------------
+
+Tool = tuple[Callable[[Ctx, dict], Awaitable[str]], str, dict]
+S = {"type": "string"}
+GROUP = {"type": "string", "description": "группа: название или номер"}
+TOPIC = {"type": "string", "description": "топик: название или номер"}
+
+
+def obj(req: list[str], **props) -> dict:
+    return {"type": "object", "required": req, "properties": props}
+
+
+BASE: dict[str, Tool] = {
+    "list_topics": (list_topics, "Группы и топики, которые ты видишь, с их правилами.", obj([])),
+    "read_messages": (read_messages, "Последние сообщения группы или её топика.",
+                      obj(["group"], group=GROUP, topic=TOPIC, limit={"type": "integer"})),
+    "search_messages": (search_messages, "Поиск сообщений по словам во всех доступных группах.",
+                        obj(["query"], query=S, limit={"type": "integer"})),
+    "list_employees": (list_employees, "Сотрудники: ФИО, отдел, теги.", obj([])),
+    "search_files": (search_files, "Поиск по файлам из чатов (имя и текст документов).", obj(["query"], query=S)),
+    "read_file": (read_file, "Текст файла по номеру из search_files.", obj(["file_id"], file_id={"type": "integer"})),
+    "remember": (remember, "Сохранить полезный факт в память отдела сотрудника (не личное, не пароли).",
+                 obj(["note"], note=S)),
+    "forget": (forget, "Удалить заметку из памяти отдела по номеру.", obj(["number"], number={"type": "integer"})),
+    "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
+}
+DOCS: dict[str, Tool] = {
+    "docs_search": (docs_search, "Поиск в документах компании (подключённые хранилища).",
+                    obj(["query"], query=S, source={"type": "string", "description": "источник, необязательно"})),
+    "docs_read": (docs_read, "Прочитать документ компании.", obj(["source", "id"], source=S, id=S)),
+}
+PUBLISH: dict[str, Tool] = {
+    "draft_post": (draft_post, "Черновик поста в топик (не отправляет — автор подтвердит кнопкой).",
+                   obj(["group", "topic", "text"], group=GROUP, topic=TOPIC, text=S)),
+    "draft_poll": (draft_poll, "Черновик опроса в топик (не отправляет — автор подтвердит кнопкой).",
+                   obj(["group", "topic", "question", "options"], group=GROUP, topic=TOPIC, question=S,
+                       options={"type": "array", "items": S}, anonymous={"type": "boolean"}, multiple={"type": "boolean"})),
+    "save_skill": (save_skill, "Создать или обновить навык (инструкцию) для всех сотрудников.",
+                   obj(["name", "description", "content"], name=S, description=S, content=S)),
+    "delete_skill": (delete_skill, "Удалить навык.", obj(["name"], name=S)),
+}
+STRUCTURE: dict[str, Tool] = {
+    "draft_group": (draft_group, "Черновик новой группы (создаёт владелец кнопкой).",
+                    obj(["title", "level"], title=S, level={"type": "integer", "description": "1 или 2"})),
+    "draft_topic": (draft_topic, "Черновик нового топика в группе (создаёт администратор кнопкой).",
+                    obj(["group", "title"], group=GROUP, title=S, write_tags={"type": "array", "items": S},
+                        inbox_tags={"type": "array", "items": S}, assistant={"type": "boolean"}, loud={"type": "boolean"})),
+}
+
+
+def tools_for(ctx: Ctx) -> dict[str, Tool]:
+    out = dict(BASE)
+    if ctx.connectors:
+        out |= DOCS
+    if ctx.can_publish:
+        out |= PUBLISH
+    if ctx.can_structure:
+        out |= STRUCTURE
+    return out
+
+
+async def call(ctx: Ctx, name: str, args: dict) -> tuple[str, bool]:
+    tool = tools_for(ctx).get(name)
+    if tool is None:
+        return f"Нет инструмента «{name}».", True
+    try:
+        return await tool[0](ctx, args or {}), False
+    except ToolError as e:
+        return str(e), True
+    except PortalError as e:
+        return f"Портал отказал: {e.detail}", True
+    except Exception as e:  # noqa: BLE001 — ошибку видит модель, помощник не падает
+        return f"Ошибка: {e}", True

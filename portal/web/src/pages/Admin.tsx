@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
 import { Back, Copy, QrIcon, Trash } from "../components/Icons";
-import { Avatar, Modal, Toggle, toast } from "../components/ui";
+import { Avatar, Modal, Toggle, TopicIcon, toast } from "../components/ui";
 import { useStore } from "../store";
 import { deviceName, lastSeen, listTime } from "../util";
 
@@ -244,11 +244,140 @@ function Events() {
   );
 }
 
+interface AdminTopic {
+  id: number;
+  chat_id: number;
+  title: string;
+  icon: string | null;
+  write_tags: string[];
+  inbox_tags: string[];
+  assistant: boolean;
+  loud: boolean;
+}
+
+interface AdminGroup {
+  id: number;
+  title: string;
+  level: number;
+  topics: AdminTopic[];
+}
+
+function TagPicker({ label, value, options, onChange }: { label: string; value: string[]; options: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <>
+      <label className="field-label">{label}</label>
+      <div className="chips">
+        {options.map((t) => (
+          <button key={t} className={`chip ${value.includes(t) ? "on" : ""}`}
+            onClick={() => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])}>{t}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function TopicEditor({ topic, tags, onSave, onClose }: {
+  topic: Partial<AdminTopic>; tags: string[]; onSave: (t: Partial<AdminTopic>) => void; onClose: () => void;
+}) {
+  const [t, setT] = useState<Partial<AdminTopic>>({ write_tags: [], inbox_tags: [], assistant: false, loud: false, ...topic });
+  return (
+    <Modal title={topic.id ? "Топик" : "Новый топик"} onClose={onClose} actions={<>
+      <button className="btn flat" onClick={onClose}>Отмена</button>
+      <button className="btn" disabled={!t.title?.trim()} onClick={() => onSave(t)}>Сохранить</button>
+    </>}>
+      <label className="field-label">Название</label>
+      <div style={{ display: "flex", gap: 8 }}>
+        <input className="input" style={{ width: 64, textAlign: "center", fontSize: 22 }} value={t.icon || ""} maxLength={8}
+               placeholder="🙂" title="Эмодзи топика" onChange={(e) => setT({ ...t, icon: e.target.value })} />
+        <input className="input" value={t.title || ""} maxLength={80} onChange={(e) => setT({ ...t, title: e.target.value })} autoFocus />
+      </div>
+      <div className="kv" style={{ padding: "12px 0 0" }}>
+        <div className="body">Оповещения<small>push у всех участников</small></div>
+        <Toggle on={!!t.loud} onChange={(v) => setT({ ...t, loud: v })} />
+      </div>
+      <div className="kv" style={{ padding: "12px 0 0" }}>
+        <div className="body">Здесь отвечает ИИ помощник</div>
+        <Toggle on={!!t.assistant} onChange={(v) => setT({ ...t, assistant: v })} />
+      </div>
+      <TagPicker label="Писать могут только (пусто — все)" value={t.write_tags || []} options={tags} onChange={(v) => setT({ ...t, write_tags: v })} />
+      <TagPicker label="Приём документов: сообщения видят только автор и (пусто — обычный топик)" value={t.inbox_tags || []} options={tags} onChange={(v) => setT({ ...t, inbox_tags: v })} />
+    </Modal>
+  );
+}
+
+function Groups() {
+  const me = useStore((s) => s.me)!;
+  const company = useStore((s) => s.company);
+  const tags = [...(company?.special_tags || []), ...(company?.departments || [])];
+  const [list, setList] = useState<AdminGroup[]>([]);
+  const [editing, setEditing] = useState<{ group: AdminGroup; topic: Partial<AdminTopic> } | null>(null);
+  const [newGroup, setNewGroup] = useState<{ title: string; level: number } | null>(null);
+  const load = () => api.get<AdminGroup[]>("/api/admin/groups").then(setList).catch((e) => toast(e.message));
+  useEffect(() => { load(); }, []);
+
+  async function saveTopic(group: AdminGroup, t: Partial<AdminTopic>) {
+    try {
+      const body = { title: t.title, icon: t.icon || "", write_tags: t.write_tags, inbox_tags: t.inbox_tags, assistant: t.assistant, loud: t.loud };
+      if (t.id) await api.patch(`/api/admin/topics/${t.id}`, body);
+      else await api.post(`/api/admin/groups/${group.id}/topics`, body);
+      setEditing(null);
+      load();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  async function createGroup() {
+    try {
+      await api.post("/api/admin/groups", newGroup);
+      setNewGroup(null);
+      load();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="page-inner">
+      {me.role === "owner" && <button className="btn" style={{ marginBottom: 12 }} onClick={() => setNewGroup({ title: "", level: 1 })}>Новая группа</button>}
+      {list.map((g) => (
+        <div className="card-box" key={g.id}>
+          <h4>{g.title}{g.level > 1 ? " · второй уровень" : ""}</h4>
+          {g.topics.map((t) => (
+            <div className="kv" key={t.id} style={{ cursor: "pointer" }} onClick={() => setEditing({ group: g, topic: t })}>
+              <TopicIcon topic={{ ...t, inbox: t.inbox_tags.length > 0 }} size={34} />
+              <div className="body">{t.title}
+                <small>{[t.loud && "оповещения", t.assistant && "ИИ помощник", t.write_tags.length && `пишут: ${t.write_tags.join(", ")}`,
+                  t.inbox_tags.length && `приём документов: ${t.inbox_tags.join(", ")}`].filter(Boolean).join(" · ") || "обычный топик"}</small>
+              </div>
+            </div>
+          ))}
+          <div className="kv"><button className="btn flat" onClick={() => setEditing({ group: g, topic: {} })}>+ Топик</button></div>
+        </div>
+      ))}
+      {editing && <TopicEditor topic={editing.topic} tags={tags} onClose={() => setEditing(null)} onSave={(t) => saveTopic(editing.group, t)} />}
+      {newGroup && (
+        <Modal title="Новая группа" onClose={() => setNewGroup(null)} actions={<>
+          <button className="btn flat" onClick={() => setNewGroup(null)}>Отмена</button>
+          <button className="btn" disabled={!newGroup.title.trim()} onClick={createGroup}>Создать</button>
+        </>}>
+          <label className="field-label">Название</label>
+          <input className="input" value={newGroup.title} onChange={(e) => setNewGroup({ ...newGroup, title: e.target.value })} autoFocus />
+          <label className="field-label">Кто участвует</label>
+          <div className="chips">
+            <button className={`chip ${newGroup.level === 1 ? "on" : ""}`} onClick={() => setNewGroup({ ...newGroup, level: 1 })}>Все сотрудники</button>
+            <button className={`chip ${newGroup.level === 2 ? "on" : ""}`} onClick={() => setNewGroup({ ...newGroup, level: 2 })}>Только второй уровень</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 export default function Admin() {
   const nav = useNavigate();
   const me = useStore((s) => s.me)!;
   const company = useStore((s) => s.company);
-  const [tab, setTab] = useState<"users" | "invites" | "events">("users");
+  const [tab, setTab] = useState<"users" | "invites" | "groups" | "events">("users");
   if (me.role === "member") return <div className="empty-main"><span>Только для администраторов</span></div>;
   return (
     <>
@@ -259,11 +388,13 @@ export default function Admin() {
       <div className="tabs-bar">
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>Сотрудники</button>
         <button className={tab === "invites" ? "on" : ""} onClick={() => setTab("invites")}>QR-коды</button>
+        <button className={tab === "groups" ? "on" : ""} onClick={() => setTab("groups")}>Группы и топики</button>
         <button className={tab === "events" ? "on" : ""} onClick={() => setTab("events")}>Журнал входов</button>
       </div>
       <div className="page">
         {tab === "users" && <Users specialTags={company?.special_tags || []} departments={company?.departments || []} />}
         {tab === "invites" && <Invites />}
+        {tab === "groups" && <Groups />}
         {tab === "events" && <Events />}
       </div>
     </>

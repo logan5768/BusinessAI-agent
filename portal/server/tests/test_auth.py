@@ -150,4 +150,4 @@ async def test_special_tag_gives_level2(owner, make_client):
     me = await register(emp, await group_qr(owner), "Иван", "Петров", "Склад")
     r = await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"]})
     assert r.status_code == 200 and r.json()["level"] == 2
-    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Директор всего"]})).status_code == 422
+    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Несуществующий тег"]})).status_code == 422

@@ -30,7 +30,7 @@ async def chat_title(session: AsyncSession, user: User, chat: Chat) -> tuple[str
         other = await session.get(User, other_id) if other_id else None
         return (other.full_name if other else "Удалённый сотрудник"), C.user_brief(other)
     if chat.kind == "assistant":
-        level = int(chat.key.split(":")[1])
+        level = chat.level
         a = company.assistants.get(level)
         return (f"{a.name} {a.emoji}".strip() if a else chat.title), {"assistant_level": level}
     return chat.title, None
@@ -57,7 +57,7 @@ def sort_key(item: tuple[Chat, dict]):
     chat, s = item
     order = C.KIND_ORDER.get(chat.kind, 9)
     if chat.kind == "assistant":
-        return (order, int(chat.key.split(":")[1]), 0)
+        return (order, 0, 0)
     if chat.kind == "group":
         return (order, chat.level, chat.position)
     ts = s["last_message_at"].timestamp() if s["last_message_at"] else 0
@@ -84,7 +84,7 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
     out["can_write"] = C.can_write(user, chat, None) if chat.kind != "group" else None
     out["push"] = await push.effective_push(session, user, chat, None) if chat.kind != "group" else None
     out["topics"] = [{
-        "id": t.id, "title": t.title, "unread": await C.unread_count(session, user, chat, t),
+        "id": t.id, "title": t.title, "icon": t.icon, "unread": await C.unread_count(session, user, chat, t),
         "can_write": C.can_write(user, chat, t), "inbox": bool(t.inbox_tags), "assistant": t.assistant,
         "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
     } for t in chat.topics] if chat.kind == "group" else []
@@ -243,10 +243,10 @@ async def ws_user(ws: WebSocket) -> User | None:
 @router.websocket("/ws")
 async def websocket(ws: WebSocket) -> None:
     user = await ws_user(ws)
-    if user is None:
-        await ws.close(code=4401)
-        return
     await ws.accept()
+    if user is None:
+        await ws.close(code=4401)   # клиент поймёт, что вход нужен заново, и не будет переподключаться
+        return
     was_online = hub.online(user.id)
     hub.connect(user.id, ws)
     if not was_online:

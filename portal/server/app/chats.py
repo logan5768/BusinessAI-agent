@@ -30,7 +30,7 @@ async def seed(session: AsyncSession) -> None:
         session.add(chat)
         await session.flush()
         for tpos, t in enumerate(g.topics):
-            session.add(Topic(chat_id=chat.id, title=t.title, position=tpos, write_tags=list(t.write),
+            session.add(Topic(chat_id=chat.id, title=t.title, icon=t.icon, position=tpos, write_tags=list(t.write),
                               inbox_tags=list(t.inbox), assistant=t.assistant, loud=t.loud))
     for level, a in company.assistants.items():
         bot = await session.scalar(select(User).where(User.assistant_level == level))
@@ -71,20 +71,29 @@ async def sync_user_groups(session: AsyncSession, user: User) -> None:
             session.add(ChatMember(chat_id=g.id, user_id=user.id))
         elif not should and g.id in member_of:
             await session.execute(delete(ChatMember).where(ChatMember.chat_id == g.id, ChatMember.user_id == user.id))
-    for level in company.assistants:
-        bot = await assistant_user(session, level)
-        if bot is None:
-            continue
-        key = f"assistant:{level}:{user.id}"
-        if level <= user.level and not user.blocked:
-            await _ensure_chat(session, key, "assistant", bot.first_name, [user.id, bot.id])
-        else:
-            chat_id = await session.scalar(select(Chat.id).where(Chat.key == key))
-            if chat_id:
-                await session.execute(delete(ChatMember).where(ChatMember.chat_id == chat_id,
-                                                               ChatMember.user_id == user.id))
+    await sync_assistant_chat(session, user)
     await service_chat(session, user)
     await session.flush()
+
+
+async def sync_assistant_chat(session: AsyncSession, user: User) -> Chat | None:
+    """У сотрудника один чат с ИИ помощником. Отвечает помощник его уровня доступа:
+    получил второй уровень — в том же чате дальше отвечает помощник второго уровня, и наоборот."""
+    levels = sorted(lvl for lvl in company.assistants if lvl <= user.level)
+    bot = await assistant_user(session, levels[-1]) if levels else None
+    if bot is None:
+        return None
+    key = f"assistant:{user.id}"
+    existed = await session.scalar(select(Chat).where(Chat.key == key))
+    chat = await _ensure_chat(session, key, "assistant", bot.first_name, [user.id, bot.id])
+    await session.execute(delete(ChatMember).where(ChatMember.chat_id == chat.id, ChatMember.user_id != user.id,
+                                                   ChatMember.user_id != bot.id))
+    if chat.level != bot.assistant_level or not existed:
+        if existed is not None:
+            session.add(Message(chat_id=chat.id, kind="service",
+                                text=f"Теперь вам отвечает {bot.first_name} (уровень доступа {bot.assistant_level})."))
+        chat.level, chat.title = bot.assistant_level, bot.first_name
+    return chat
 
 
 async def service_chat(session: AsyncSession, user: User) -> Chat:
@@ -246,7 +255,7 @@ async def storage_level(session: AsyncSession, chat: Chat) -> int:
     if chat.kind == "group":
         return chat.level
     if chat.kind == "assistant":
-        return int(chat.key.split(":")[1])
+        return chat.level
     members = await names(session, await chat_member_ids(session, chat.id))
     return max((u.level for u in members.values()), default=1)
 
@@ -380,7 +389,7 @@ async def create_group(session: AsyncSession, title: str, level: int) -> Chat:
     chat = Chat(kind="group", key=None, title=title, level=level, position=pos + 1)
     session.add(chat)
     await session.flush()
-    session.add(Topic(chat_id=chat.id, title="Общий", position=0))
+    session.add(Topic(chat_id=chat.id, title="Общий", icon="💬", position=0))
     for u in (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False),
                                                        User.level >= level))).all():
         session.add(ChatMember(chat_id=chat.id, user_id=u.id))
@@ -390,7 +399,7 @@ async def create_group(session: AsyncSession, title: str, level: int) -> Chat:
 
 
 async def create_topic(session: AsyncSession, chat: Chat, title: str, *, write_tags=(), inbox_tags=(),
-                       assistant: bool = False, loud: bool = False) -> Topic:
+                       assistant: bool = False, loud: bool = False, icon: str | None = None) -> Topic:
     if chat.kind != "group":
         raise HTTPException(422, "Топики бывают только в группах")
     title = " ".join((title or "").split())[:80]
@@ -398,7 +407,8 @@ async def create_topic(session: AsyncSession, chat: Chat, title: str, *, write_t
         raise HTTPException(422, "Нужно название топика")
     tags = set(company.special_tags) | set(company.departments)
     pos = (await session.scalar(select(func.max(Topic.position)).where(Topic.chat_id == chat.id))) or 0
-    topic = Topic(chat_id=chat.id, title=title, position=pos + 1, write_tags=_clean_tags(write_tags, tags),
+    topic = Topic(chat_id=chat.id, title=title, icon=_clean_icon(icon), position=pos + 1,
+                  write_tags=_clean_tags(write_tags, tags),
                   inbox_tags=_clean_tags(inbox_tags, tags), assistant=assistant, loud=loud)
     session.add(topic)
     await session.commit()
@@ -413,6 +423,8 @@ async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
         if not title:
             raise HTTPException(422, "Нужно название топика")
         topic.title = title
+    if changes.get("icon") is not None:
+        topic.icon = _clean_icon(changes["icon"])
     for field in ("write_tags", "inbox_tags"):
         if changes.get(field) is not None:
             setattr(topic, field, _clean_tags(changes[field], tags))
@@ -425,6 +437,11 @@ async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
     return topic
 
 
+def _clean_icon(icon: str | None) -> str | None:
+    icon = (icon or "").strip()[:16]
+    return icon or None
+
+
 def topic_payload(t: Topic) -> dict:
-    return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "write_tags": t.write_tags,
+    return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "icon": t.icon, "write_tags": t.write_tags,
             "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud}

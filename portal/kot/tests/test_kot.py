@@ -1,0 +1,200 @@
+from kot import engines
+from kot.tools import call, tools_for
+
+from .conftest import Script, assistant_chat, drain, last_messages
+
+
+async def press(client, message_id, data):
+    r = await client.post(f"/api/messages/{message_id}/button", json={"data": data})
+    assert r.status_code == 200, r.text
+
+
+async def test_answer_with_buttons_ok_more_bad(people, make_kot):
+    (_, _), (emp, me) = people
+    kot = make_kot(1)
+    engines.override = script = Script(lambda p, ctx: _echo(p))
+    chat = await assistant_chat(emp, 1)
+    task = (await emp.post(f"/api/chats/{chat}/messages", json={"text": "Напиши письмо поставщику"})).json()
+    await drain(kot)
+
+    msgs = await last_messages(emp, chat)
+    answer = msgs[-1]
+    assert answer["sender"]["assistant"] and answer["reply_to_id"] == task["id"]
+    assert answer["text"].startswith("Ответ на:") and "Иван Петров" in script.calls[0][0]
+    assert [b["text"] for row in answer["buttons"] for b in row] == ["✏️ Дополнить запрос", "👍 Полезно", "👎 Не полезно"]
+
+    # «Дополнить запрос»: вопрос, уточнение, обновлённый ответ; служебные сообщения убраны
+    await press(emp, answer["id"], f"more:{answer['id']}")
+    await drain(kot)
+    ask = (await last_messages(emp, chat))[-1]
+    assert ask["text"].startswith("✏️ Напишите, что добавить")
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Добавь сроки поставки"})
+    await drain(kot)
+    msgs = await last_messages(emp, chat)
+    alive = [m for m in msgs if m["kind"] != "deleted"]
+    assert [m["id"] for m in alive] == [task["id"], answer["id"]]
+    assert "Дополнение от сотрудника" in script.calls[-1][0] and "сроки поставки" in alive[-1]["text"]
+
+    # «Полезно» убирает кнопки
+    await press(emp, answer["id"], f"ok:{answer['id']}")
+    await drain(kot)
+    assert (await last_messages(emp, chat))[-2]["buttons"] is None
+
+    # «Не полезно» удаляет ответ и задачу
+    task2 = (await emp.post(f"/api/chats/{chat}/messages", json={"text": "Ещё вопрос"})).json()
+    await drain(kot)
+    answer2 = (await last_messages(emp, chat))[-1]
+    await press(emp, answer2["id"], f"bad:{answer2['id']}")
+    await drain(kot)
+    kinds = {m["id"]: m["kind"] for m in await last_messages(emp, chat, n=20)}
+    assert kinds[task2["id"]] == "deleted" and kinds[answer2["id"]] == "deleted"
+
+
+async def _echo(prompt):
+    task = prompt.split("Задача:\n", 1)[-1]
+    return f"Ответ на: {task}"
+
+
+async def test_publishing_only_for_level2_and_through_button(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot, kot2 = make_kot(1), make_kot(2)
+
+    async def scenario(prompt, ctx):
+        names = set(tools_for(ctx))
+        if "draft_post" not in names:
+            text, err = await call(ctx, "draft_post", {"group": "Рабочая", "topic": "Общий", "text": "x"})
+            assert err
+            return "Публиковать от лица компании может только второй уровень."
+        text, err = await call(ctx, "draft_post", {"group": "Рабочая группа", "topic": "Общий",
+                                                   "text": "Коллеги, в пятницу собрание в 10:00."})
+        assert not err, text
+        return "Подготовил черновик поста в «Общий»."
+    engines.override = Script(scenario)
+
+    chat_e = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat_e}/messages", json={"text": "Напиши всем, что в пятницу собрание"})
+    await drain(kot)
+    assert "только второй уровень" in (await last_messages(emp, chat_e))[-1]["text"]
+
+    chat_o = await assistant_chat(owner, 2)   # владельцу отвечает помощник второго уровня
+    await owner.post(f"/api/chats/{chat_o}/messages", json={"text": "Напиши всем, что в пятницу собрание"})
+    await drain(kot2)
+    preview = (await last_messages(owner, chat_o))[-1]
+    assert preview["text"].startswith("📝 Черновик поста → Рабочая группа › Общий")
+    send = preview["buttons"][0][0]["data"]
+    assert send.startswith("draft:send:")
+
+    # сотрудник чужой чат с помощником не видит — и нажать кнопку не может
+    r = await emp.post(f"/api/messages/{preview['id']}/button", json={"data": send})
+    assert r.status_code == 404
+
+    await press(owner, preview["id"], send)
+    await drain(kot2)
+    assert (await last_messages(owner, chat_o))[-1]["text"].startswith("✅ Готово")
+    group = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group")
+    topics = (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]
+    general = next(t["id"] for t in topics if t["title"] == "Общий")
+    posted = (await last_messages(emp, group["id"], general))[-1]
+    assert posted["text"] == "Коллеги, в пятницу собрание в 10:00." and posted["sender"]["assistant"]
+    # кнопки убраны — повторное нажатие отклоняется, второй раз пост не уйдёт
+    r = await owner.post(f"/api/messages/{preview['id']}/button", json={"data": send})
+    assert r.status_code == 404
+
+
+async def test_draft_edit_flow(people, make_kot):
+    (owner, mo), _ = people
+    kot = make_kot(2)
+    version = {"n": 0}
+
+    async def scenario(prompt, ctx):
+        version["n"] += 1
+        await call(ctx, "draft_poll", {"group": "Рабочая группа", "topic": "Общий", "question": f"Вариант {version['n']}",
+                                       "options": ["да", "нет"]})
+        return "Готово"
+    engines.override = Script(scenario)
+    chat = await assistant_chat(owner, 2)
+    await owner.post(f"/api/chats/{chat}/messages", json={"text": "Сделай опрос"})
+    await drain(kot)
+    preview = (await last_messages(owner, chat))[-1]
+    edit = preview["buttons"][1][0]["data"]
+    await press(owner, preview["id"], edit)
+    await drain(kot)
+    await owner.post(f"/api/chats/{chat}/messages", json={"text": "Поменяй вопрос"})
+    await drain(kot)
+    msgs = [m for m in await last_messages(owner, chat, n=20) if m["kind"] != "deleted"]
+    updated = next(m for m in msgs if m["id"] == preview["id"])
+    assert "Вариант 2" in updated["text"] and updated["buttons"]
+
+
+async def test_level1_cannot_reach_level2_data(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+    await owner.patch(f"/api/admin/users/{me['id']}", json={"role": "admin"})   # даже администратор первого уровня
+    seen = {}
+
+    async def scenario(prompt, ctx):
+        seen["topics"] = (await call(ctx, "list_topics", {}))[0]
+        seen["read"] = await call(ctx, "read_messages", {"group": "Группа второго уровня доступа"})
+        seen["docs"] = await call(ctx, "read_messages", {"group": "Рабочая группа", "topic": "Документы"})
+        return "ок"
+    engines.override = Script(scenario)
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Покажи закрытый бюджет"})
+    await drain(kot)
+    assert "второго уровня" not in seen["topics"] and "Документы" not in seen["topics"]
+    assert seen["read"][1] and seen["docs"][1]   # обе попытки — ошибки
+
+
+async def test_files_land_in_the_right_house(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot1, kot2 = make_kot(1), make_kot(2)
+    await kot1.start()
+    await kot2.start()
+    await drain(kot1)
+    await drain(kot2)
+    group = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group")
+    topics = (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]
+    tid = {t["title"]: t["id"] for t in topics}
+    await emp.post(f"/api/chats/{group['id']}/media", data={"topic_id": str(tid["Склад"])},
+                   files={"files": ("остатки.csv", "товар;кол-во\nподдоны;40\n".encode(), "text/csv")})
+    await emp.post(f"/api/chats/{group['id']}/media", data={"topic_id": str(tid["Документы"])},
+                   files={"files": ("заявление.txt", "Прошу предоставить отпуск".encode(), "text/plain")})
+    await drain(kot1)
+    await drain(kot2)
+    assert [f["filename"] for f in kot1.house.search_files("поддоны")] == ["остатки.csv"]
+    assert kot1.house.search_files("отпуск") == []
+    assert [f["filename"] for f in kot2.house.search_files("отпуск")] == ["заявление.txt"]
+    assert kot2.house.search_files("поддоны") == []
+
+
+async def test_attachment_text_goes_into_prompt(people, make_kot):
+    _, (emp, me) = people
+    kot = make_kot(1)
+    engines.override = script = Script(lambda p, ctx: _echo(p))
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/media", data={"text": "Проверь договор"},
+                   files={"files": ("договор.txt", "Срок оплаты 30 дней".encode(), "text/plain")})
+    await drain(kot)
+    assert "Срок оплаты 30 дней" in script.calls[0][0]
+    assert kot.house.search_files("оплаты")
+
+
+async def test_admin_creates_topic_via_level2(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot = make_kot(2)
+
+    async def scenario(prompt, ctx):
+        assert "draft_topic" in tools_for(ctx)
+        text, err = await call(ctx, "draft_topic", {"group": "Рабочая группа", "title": "Отгрузки", "loud": True})
+        assert not err, text
+        return "Черновик топика готов."
+    engines.override = Script(scenario)
+    chat = await assistant_chat(owner, 2)
+    await owner.post(f"/api/chats/{chat}/messages", json={"text": "Создай топик Отгрузки в рабочей группе"})
+    await drain(kot)
+    preview = (await last_messages(owner, chat))[-1]
+    await press(owner, preview["id"], preview["buttons"][0][0]["data"])
+    await drain(kot)
+    group = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group")
+    titles = [t["title"] for t in (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]]
+    assert "Отгрузки" in titles

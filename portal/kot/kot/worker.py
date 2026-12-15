@@ -1,0 +1,304 @@
+"""Работа помощника: берёт задачи у портала и отвечает.
+
+  task   — новая задача: «⏳ думает…» → ответ с кнопками «Дополнить запрос / Полезно / Не полезно»,
+           черновики постов, опросов, групп и топиков — отдельными сообщениями с кнопками
+           «Отправить / Изменить / Отмена»; уточнение к ответу или черновику — тоже задача;
+  button — нажатие кнопки под сообщением помощника (действует только автор запроса);
+  file   — новый файл из чатов своего уровня: копия в домик и индекс для поиска.
+"""
+
+import asyncio
+import json
+import logging
+import uuid
+from contextlib import suppress
+
+from . import engines, prompts
+from .house import House
+from .portal import Portal, PortalError
+from .tools import Ctx
+
+log = logging.getLogger("kot")
+MAX_LEN = 7900
+ATTACH_TEXT = 15000
+
+
+def answer_buttons(answer_id: int) -> list:
+    return [[{"text": "✏️ Дополнить запрос", "data": f"more:{answer_id}"}],
+            [{"text": "👍 Полезно", "data": f"ok:{answer_id}"}, {"text": "👎 Не полезно", "data": f"bad:{answer_id}"}]]
+
+
+def draft_buttons(draft_id: int) -> list:
+    return [[{"text": "✅ Отправить", "data": f"draft:send:{draft_id}"}],
+            [{"text": "✏️ Изменить", "data": f"draft:edit:{draft_id}"}, {"text": "❌ Отмена", "data": f"draft:cancel:{draft_id}"}]]
+
+
+def draft_preview(kind: str, body: dict) -> str:
+    if kind == "post":
+        return f"📝 Черновик поста → {body['where']}\n\n{body['text']}"
+    if kind == "poll":
+        opts = "\n".join(f"• {o}" for o in body["options"])
+        flags = "анонимный" if body.get("anonymous") else "неанонимный"
+        return f"📊 Черновик опроса → {body['where']}\n\n{body['question']}\n{opts}\n({flags}{', несколько ответов' if body.get('multiple') else ''})"
+    if kind == "group":
+        return f"👥 Новая группа «{body['title']}», уровень доступа {body['level']}"
+    rules = [r for r, on in (("оповещения", body.get("loud")), ("помощник отвечает", body.get("assistant")),
+                             ("пишут только: " + ", ".join(body.get("write_tags") or []), body.get("write_tags")),
+                             ("приём документов для: " + ", ".join(body.get("inbox_tags") or []), body.get("inbox_tags"))) if on]
+    return f"#️⃣ Новый топик «{body['title']}» в «{body['where']}»" + (f"\n{'; '.join(rules)}" if rules else "")
+
+
+class Kot:
+    def __init__(self, portal: Portal, house: House, connectors: dict | None = None, max_parallel: int = 2):
+        self.portal, self.house, self.connectors = portal, house, connectors or {}
+        self.sem = asyncio.Semaphore(max_parallel)
+        self.info: dict = {}
+
+    async def start(self) -> None:
+        self.info = await self.portal.info()
+        log.info("assistant level %s (%s) started", self.info["level"], self.info["name"])
+
+    async def run_forever(self) -> None:
+        backoff = 1
+        while not self.info:   # портал может подниматься дольше помощника
+            try:
+                await self.start()
+            except Exception as e:  # noqa: BLE001
+                log.warning("portal not ready: %s", e)
+                await asyncio.sleep(backoff)
+                backoff = min(30, backoff * 2)
+        backoff = 1
+        while True:
+            try:
+                batch = await self.portal.tasks(timeout=25)
+                backoff = 1
+            except Exception as e:  # noqa: BLE001 — портал недоступен: ждём и пробуем снова
+                log.warning("portal unavailable: %s", e)
+                await asyncio.sleep(backoff)
+                backoff = min(60, backoff * 2)
+                continue
+            for t in batch:
+                asyncio.create_task(self.process(t))
+
+    async def process(self, t: dict) -> None:
+        async with self.sem:
+            try:
+                if not self.house.seen(t["id"]):
+                    await self.handle(t)
+            except Exception:
+                log.exception("task %s failed", t.get("id"))
+            finally:
+                self.house.mark(t["id"])
+                with suppress(Exception):
+                    await self.portal.done(t["id"])
+
+    async def handle(self, t: dict) -> None:
+        if t["kind"] == "task":
+            await self.on_task(t)
+        elif t["kind"] == "button":
+            await self.on_button(t)
+        elif t["kind"] == "file":
+            await self.on_file(t)
+
+    # --- общее -----------------------------------------------------------------------------
+
+    def ctx(self, t: dict, request: str | None = None) -> Ctx:
+        return Ctx(level=self.info.get("level", 1), request=request or uuid.uuid4().hex, requester=t["requester"],
+                   chat=t["chat"], topic=t.get("topic"), portal=self.portal, house=self.house,
+                   connectors=self.connectors)
+
+    @staticmethod
+    def place(t: dict) -> tuple[int, int | None]:
+        return t["chat"]["id"], (t["topic"] or {}).get("id")
+
+    async def _typing(self, t: dict) -> None:
+        chat_id, topic_id = self.place(t)
+        while True:
+            with suppress(Exception):
+                await self.portal.typing(chat_id, topic_id)
+            await asyncio.sleep(4)
+
+    async def think(self, t: dict, prompt: str, request: str) -> str:
+        ctx = self.ctx(t, request)
+        typing = asyncio.create_task(self._typing(t))
+        try:
+            return await engines.ask(prompt, prompts.system(self.info, ctx), ctx)
+        finally:
+            typing.cancel()
+
+    # --- задачи ------------------------------------------------------------------------------
+
+    async def on_task(self, t: dict) -> None:
+        msg, who = t["message"], t["requester"]
+        chat_id, topic_id = self.place(t)
+        text = (msg.get("text") or "").strip()
+
+        pending = self.house.pop_pending(chat_id, topic_id, who["id"])
+        if pending:
+            await self.portal.delete(pending["ask_id"])
+            await self.portal.delete(msg["id"])
+            if pending["kind"] == "more":
+                row = self.house.answer(pending["ref"])
+                if row is not None and text:
+                    await self.portal.edit(row["answer_id"], text="⏳ Дополняю ответ…", clear_buttons=True)
+                    prompt = f"{row['prompt']}\n\nДополнение от сотрудника:\n{text}"
+                    await self.answer(t, row["answer_id"], prompt, row["task_id"])
+            elif pending["kind"] == "edit" and text:
+                await self.edit_draft(t, pending["ref"], text)
+            return
+
+        files = await self.take_attachments(t)
+        if not text and not files:
+            await self.portal.post(chat_id, "Опишите задачу текстом или пришлите документ.", topic_id, reply_to_id=msg["id"])
+            return
+        prompt = f"Запрос от: {prompts.describe(t)}\n\nЗадача:\n{text or '(без текста, только вложения)'}{files}"
+        answer_id = await self.portal.post(chat_id, f"⏳ {self.info.get('name', 'Помощник')} думает…", topic_id,
+                                           reply_to_id=msg["id"])
+        await self.answer(t, answer_id, prompt, msg["id"])
+
+    async def answer(self, t: dict, answer_id: int, prompt: str, task_id: int) -> None:
+        chat_id, topic_id = self.place(t)
+        request = uuid.uuid4().hex
+        try:
+            text = await self.think(t, prompt, request)
+        except Exception as e:  # noqa: BLE001
+            log.error("ai failed: %s", e)
+            with suppress(PortalError):
+                await self.portal.edit(answer_id, text="⚠️ Не получилось получить ответ. Попробуйте чуть позже.")
+            return
+        text = (text or "Не получилось сформулировать ответ. Попробуйте переформулировать задачу.")[:MAX_LEN]
+        try:
+            await self.portal.edit(answer_id, text=text, buttons=answer_buttons(answer_id))
+        except PortalError:
+            return   # ответ успели удалить
+        self.house.save_answer(answer_id, task_id, t["requester"]["id"], chat_id, topic_id, prompt)
+        for d in self.house.drafts_for(request):
+            await self.show_draft(chat_id, topic_id, d, reply_to=answer_id)
+
+    async def take_attachments(self, t: dict) -> str:
+        """Вложения задачи — в домик; их текст — в запрос."""
+        out = []
+        for a in t["message"].get("attachments") or []:
+            try:
+                data = await self.portal.file(a["id"])
+            except PortalError:
+                continue
+            fid = self.house.store_file(a["id"], a["filename"], data, "чат с помощником",
+                                        t["requester"]["name"], str(t["message"]["created_at"]))
+            text = (self.house.read_file(fid) or {}).get("text") or ""
+            out.append(f"\n\nВложение «{a['filename']}» (файл {fid} в домике):\n" +
+                       (text[:ATTACH_TEXT] if text else f"({'фото' if a['kind'] == 'photo' else 'файл'} без извлекаемого текста)"))
+        return "".join(out)
+
+    # --- кнопки --------------------------------------------------------------------------------
+
+    async def on_button(self, t: dict) -> None:
+        data, who, msg = t.get("data", ""), t["requester"], t["message"]
+        chat_id, topic_id = self.place(t)
+        kind, _, rest = data.partition(":")
+        if kind == "draft":
+            action, _, sid = rest.partition(":")
+            await self.on_draft_button(t, action, int(sid or 0))
+            return
+        row = self.house.answer(int(rest or 0))
+        if row is None:
+            await self.portal.edit(msg["id"], clear_buttons=True)
+            return
+        if row["user_id"] != who["id"]:
+            return   # кнопки — для автора запроса
+        if kind == "ok":
+            self.house.drop_answer(row["answer_id"])
+            await self.portal.edit(row["answer_id"], clear_buttons=True)
+        elif kind == "bad":
+            self.house.drop_answer(row["answer_id"])
+            await self.portal.delete(row["answer_id"])
+            await self.portal.delete(row["task_id"])
+        elif kind == "more":
+            ask = await self.portal.post(chat_id, "✏️ Напишите, что добавить к запросу.", topic_id,
+                                         reply_to_id=row["answer_id"])
+            self.house.set_pending(chat_id, topic_id, who["id"], "more", row["answer_id"], ask)
+
+    async def show_draft(self, chat_id: int, topic_id: int | None, d, reply_to: int | None = None,
+                         preview_id: int | None = None) -> None:
+        text = draft_preview(d["kind"], json.loads(d["body"]))
+        if preview_id:
+            await self.portal.edit(preview_id, text=text, buttons=draft_buttons(d["id"]))
+        else:
+            preview_id = await self.portal.post(chat_id, text, topic_id, reply_to_id=reply_to,
+                                                buttons=draft_buttons(d["id"]))
+        self.house.set_draft(d["id"], preview_id=preview_id, chat_id=chat_id, topic_id=topic_id or 0)
+
+    async def on_draft_button(self, t: dict, action: str, draft_id: int) -> None:
+        who, msg = t["requester"], t["message"]
+        d = self.house.draft(draft_id)
+        if d is None or d["status"] != "new":
+            await self.portal.edit(msg["id"], clear_buttons=True)
+            return
+        if d["requester_id"] != who["id"]:
+            return
+        body = json.loads(d["body"])
+        chat_id, topic_id = self.place(t)
+        if action == "cancel":
+            self.house.set_draft(draft_id, status="cancelled")
+            await self.portal.edit(msg["id"], text="❌ Черновик отменён.", clear_buttons=True)
+        elif action == "edit":
+            ask = await self.portal.post(chat_id, "✏️ Напишите, что изменить в черновике.", topic_id, reply_to_id=msg["id"])
+            self.house.set_pending(chat_id, topic_id, who["id"], "edit", draft_id, ask)
+        elif action == "send":
+            self.house.set_draft(draft_id, status="sending")   # двойное нажатие не отправит дважды
+            try:
+                await self.execute(d["kind"], body, who["id"])
+            except PortalError as e:
+                self.house.set_draft(draft_id, status="new")
+                await self.portal.post(chat_id, f"⚠️ Не получилось: {e.detail}", topic_id, reply_to_id=msg["id"])
+                return
+            self.house.set_draft(draft_id, status="sent")
+            await self.portal.edit(msg["id"], text="✅ Готово\n\n" + draft_preview(d["kind"], body), clear_buttons=True)
+
+    async def execute(self, kind: str, body: dict, requester_id: int) -> None:
+        if kind == "post":
+            await self.portal.post(body["chat_id"], body["text"], body["topic_id"])
+        elif kind == "poll":
+            await self.portal.poll(body["chat_id"], body["topic_id"], body["question"], body["options"],
+                                   body.get("anonymous", False), body.get("multiple", False))
+        elif kind == "group":
+            await self.portal.create_group(requester_id, body["title"], body["level"])
+        elif kind == "topic":
+            await self.portal.create_topic(requester_id, body["chat_id"], body["title"],
+                                           write_tags=body.get("write_tags") or [], inbox_tags=body.get("inbox_tags") or [],
+                                           assistant=bool(body.get("assistant")), loud=bool(body.get("loud")))
+
+    async def edit_draft(self, t: dict, draft_id: int, change: str) -> None:
+        d = self.house.draft(draft_id)
+        if d is None or d["status"] != "new":
+            return
+        chat_id, topic_id = self.place(t)
+        await self.portal.edit(d["preview_id"], text="⏳ Переделываю черновик…", clear_buttons=True)
+        request = uuid.uuid4().hex
+        prompt = (f"Запрос от: {prompts.describe(t)}\n\nВот черновик:\n{draft_preview(d['kind'], json.loads(d['body']))}\n\n"
+                  f"Просят изменить:\n{change}\n\nПодготовь новый вариант тем же инструментом (draft_*), "
+                  "в то же место, если не сказано иное. Старый черновик будет заменён.")
+        try:
+            text = await self.think(t, prompt, request)
+        except Exception as e:  # noqa: BLE001
+            log.error("ai failed (draft edit): %s", e)
+            text = ""
+        new = self.house.drafts_for(request)
+        if not new:
+            await self.show_draft(chat_id, topic_id, d, preview_id=d["preview_id"])
+            await self.portal.post(chat_id, text or "⚠️ Не получилось изменить черновик. Попробуйте ещё раз.",
+                                   topic_id, reply_to_id=d["preview_id"])
+            return
+        self.house.set_draft(draft_id, status="replaced")
+        await self.show_draft(chat_id, topic_id, new[0], preview_id=d["preview_id"])
+        for extra in new[1:]:
+            await self.show_draft(chat_id, topic_id, extra, reply_to=d["preview_id"])
+
+    # --- файлы в домик ----------------------------------------------------------------------------
+
+    async def on_file(self, t: dict) -> None:
+        a = t["attachment"]
+        data = await self.portal.file(a["id"])
+        where = t["chat"]["title"] + (f" › {t['topic']['title']}" if t.get("topic") else "")
+        self.house.store_file(a["id"], a["filename"], data, where, t["message"]["sender"], str(t["message"]["created_at"]))
+        log.info("file stored: %s (%s)", a["filename"], where)

@@ -175,8 +175,8 @@ async def file(attachment_id: int, w: Worker = Depends(worker), session: AsyncSe
         raise HTTPException(404, "Нет такого файла")
     chat = await session.get(Chat, msg.chat_id)
     topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
-    if not (A.group_readable(w.level, chat, topic) or A.own_assistant_chat(w.level, chat)):
-        raise HTTPException(404, "Нет такого файла")
+    if att.level > w.level or not (A.group_readable(w.level, chat, topic) or A.own_assistant_chat(w.level, chat)):
+        raise HTTPException(404, "Нет такого файла")   # в т. ч. файлы, присланные помощнику на втором уровне
     return FileResponse(storage.path(att.level, att.key), media_type=att.mime, filename=att.filename)
 
 
@@ -328,6 +328,7 @@ class TopicForm(BaseModel):
     requester_id: int
     chat_id: int
     title: str
+    icon: str | None = None
     write_tags: list[str] = []
     inbox_tags: list[str] = []
     assistant: bool = False
@@ -341,5 +342,5 @@ async def new_topic(form: TopicForm, w: Worker = Depends(worker), session: Async
     if chat is None or chat.kind != "group":
         raise HTTPException(404, "Нет такой группы")
     t = await C.create_topic(session, chat, form.title, write_tags=form.write_tags, inbox_tags=form.inbox_tags,
-                             assistant=form.assistant, loud=form.loud)
+                             assistant=form.assistant, loud=form.loud, icon=form.icon)
     return C.topic_payload(t)

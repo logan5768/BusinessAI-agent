@@ -28,3 +28,6 @@ portal/server/data/
 .pytest_cache/
 portal/web/node_modules/
 portal/web/dist/
+portal/deploy/.env
+portal/deploy/kot1.env
+portal/deploy/kot2.env

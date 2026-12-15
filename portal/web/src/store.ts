@@ -149,6 +149,10 @@ export const useStore = create<State>((set, get) => ({
       }));
     } else if (type === "presence") {
       set((s) => ({ online: { ...s.online, [ev.user_id as number]: ev.online as boolean } }));
+    } else if (type === "chats_changed") {
+      get().loadChats().catch(() => {});
+      const id = ev.chat_id as number;
+      if (get().details[id]) get().loadChat(id).catch(() => {});
     } else if (type === "login_code") {
       set({ loginCode: ev as unknown as State["loginCode"] });
     }

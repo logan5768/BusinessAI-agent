@@ -68,7 +68,7 @@ async def test_tasks_go_to_the_right_level(owner, make_client, kot):
     assert await tasks(k2) == []
 
     o2 = await chat_of(owner, "assistant", 2)
-    await owner.post(f"/api/chats/{o2['id']}/messages", json={"text": "Сводка по бухгалтерии"})
+    await owner.post(f"/api/chats/{o2['id']}/messages", json={"text": "Сводка за квартал"})
     assert [t["requester"]["role"] for t in await tasks(k2)] == ["owner"]
     assert await tasks(k1) == []
 
@@ -228,3 +228,28 @@ async def test_admin_groups_and_topics(owner, make_client):
     assert any(g["id"] == gid and len(g["topics"]) == 2 for g in groups)
     await owner.patch(f"/api/admin/users/{ma['id']}", json={"role": "admin"})
     assert (await a.post("/api/admin/groups", json={"title": "Нельзя"})).status_code == 403
+
+
+async def test_one_assistant_chat_switches_with_level(owner, make_client, kot):
+    (a, ma), _, _ = await people(owner, make_client)
+    k1, k2 = kot(1), kot(2)
+    await tasks(k1)
+    await tasks(k2)
+    chat = await chat_of(a, "assistant", 1)
+    assert sum(c["kind"] == "assistant" for c in (await a.get("/api/chats")).json()) == 1
+
+    await owner.patch(f"/api/admin/users/{ma['id']}", json={"level": 2})
+    same = next(c for c in (await a.get("/api/chats")).json() if c["kind"] == "assistant")
+    assert same["id"] == chat["id"] and same["peer"]["assistant_level"] == 2
+    r = await a.post(f"/api/chats/{chat['id']}/media", data={"text": "секретный отчёт"},
+                     files={"files": ("отчёт.png", png(), "image/png")})
+    secret_att = r.json()["attachments"][0]["id"]
+    assert [t["message"]["text"] for t in await tasks(k2)] == ["секретный отчёт"]
+    assert await tasks(k1) == []
+
+    # уровень сняли: тот же чат, отвечает первый уровень, а файл второго уровня ему недоступен
+    await owner.patch(f"/api/admin/users/{ma['id']}", json={"level": 1})
+    await a.post(f"/api/chats/{chat['id']}/messages", json={"text": "обычный вопрос"})
+    assert [t["message"]["text"] for t in await tasks(k1)] == ["обычный вопрос"]
+    assert (await k1.get(f"/api/worker/files/{secret_att}")).status_code == 404
+    assert (await k2.get(f"/api/worker/files/{secret_att}")).status_code == 404   # чат уже не его

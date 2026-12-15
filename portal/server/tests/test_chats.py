@@ -41,8 +41,8 @@ async def test_chat_list_order_and_levels(owner, make_client):
     (a, _), _, _ = await people(owner, make_client)
     kinds = [(c["kind"], c["level"]) for c in (await a.get("/api/chats")).json()]
     assert kinds == [("assistant", 1), ("group", 1)]
-    kinds = [c["kind"] for c in (await owner.get("/api/chats")).json()]
-    assert kinds[:4] == ["assistant", "assistant", "group", "group"]
+    kinds = [(c["kind"], c["level"]) for c in (await owner.get("/api/chats")).json()]
+    assert kinds[:3] == [("assistant", 2), ("group", 1), ("group", 2)]   # один чат с помощником своего уровня
     level2 = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 2)
     assert (await a.get(f"/api/chats/{level2['id']}")).status_code == 404
     assert (await a.get(f"/api/chats/{level2['id']}/messages")).status_code == 404
@@ -154,4 +154,7 @@ async def test_level_down_leaves_level2_group(owner, make_client):
     await owner.patch(f"/api/admin/users/{me['id']}", json={"level": 1})
     chats = (await boss.get("/api/chats")).json()
     assert [c["level"] for c in chats if c["kind"] == "group"] == [1]
-    assert [c for c in chats if c["kind"] == "assistant" and c["peer"]["assistant_level"] == 2] == []
+    assistant = [c for c in chats if c["kind"] == "assistant"]
+    assert len(assistant) == 1 and assistant[0]["peer"]["assistant_level"] == 1
+    msgs = (await boss.get(f"/api/chats/{assistant[0]['id']}/messages")).json()["messages"]
+    assert msgs[-1]["kind"] == "service" and "уровень доступа 1" in msgs[-1]["text"]

@@ -1,0 +1,94 @@
+"""Клиент API портала для помощника (/api/worker/*). Все права проверяет сервер по токену."""
+
+from typing import Any
+
+import httpx
+
+
+class PortalError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(f"{status}: {detail}")
+        self.status, self.detail = status, detail
+
+
+class Portal:
+    def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
+        self.http = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"},
+                                      timeout=httpx.Timeout(70, connect=10), transport=transport)
+
+    async def close(self) -> None:
+        await self.http.aclose()
+
+    async def _call(self, method: str, url: str, **kw) -> Any:
+        r = await self.http.request(method, url, **kw)
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise PortalError(r.status_code, str(detail))
+        return r.json() if r.headers.get("content-type", "").startswith("application/json") else r.content
+
+    # задачи
+    async def tasks(self, timeout: float = 25) -> list[dict]:
+        return await self._call("GET", "/api/worker/tasks", params={"timeout": timeout})
+
+    async def done(self, task_id: int) -> None:
+        await self._call("POST", f"/api/worker/tasks/{task_id}/done")
+
+    async def info(self) -> dict:
+        return await self._call("GET", "/api/worker/info")
+
+    # чтение
+    async def topics(self) -> list[dict]:
+        return await self._call("GET", "/api/worker/topics")
+
+    async def messages(self, chat_id: int, topic_id: int | None = None, limit: int = 50) -> list[dict]:
+        params = {"chat_id": chat_id, "limit": limit, **({"topic_id": topic_id} if topic_id else {})}
+        return await self._call("GET", "/api/worker/messages", params=params)
+
+    async def search(self, q: str, limit: int = 30) -> list[dict]:
+        return await self._call("GET", "/api/worker/search", params={"q": q, "limit": limit})
+
+    async def employees(self) -> list[dict]:
+        return await self._call("GET", "/api/worker/employees")
+
+    async def file(self, attachment_id: int) -> bytes:
+        return await self._call("GET", f"/api/worker/files/{attachment_id}")
+
+    # действия
+    async def post(self, chat_id: int, text: str, topic_id: int | None = None, reply_to_id: int | None = None,
+                   buttons: list | None = None) -> int:
+        r = await self._call("POST", "/api/worker/messages", json={
+            "chat_id": chat_id, "topic_id": topic_id, "text": text, "reply_to_id": reply_to_id, "buttons": buttons})
+        return r["id"]
+
+    async def edit(self, message_id: int, text: str | None = None, buttons: list | None = None,
+                   clear_buttons: bool = False) -> None:
+        await self._call("PATCH", f"/api/worker/messages/{message_id}",
+                         json={"text": text, "buttons": buttons, "clear_buttons": clear_buttons})
+
+    async def delete(self, message_id: int) -> None:
+        try:
+            await self._call("DELETE", f"/api/worker/messages/{message_id}")
+        except PortalError as e:
+            if e.status != 404:
+                raise
+
+    async def poll(self, chat_id: int, topic_id: int | None, question: str, options: list[str],
+                   anonymous: bool = False, multiple: bool = False) -> int:
+        r = await self._call("POST", "/api/worker/polls", json={
+            "chat_id": chat_id, "topic_id": topic_id, "question": question, "options": options,
+            "anonymous": anonymous, "multiple": multiple})
+        return r["id"]
+
+    async def typing(self, chat_id: int, topic_id: int | None) -> None:
+        await self._call("POST", "/api/worker/typing", json={"chat_id": chat_id, "topic_id": topic_id})
+
+    async def create_group(self, requester_id: int, title: str, level: int) -> dict:
+        return await self._call("POST", "/api/worker/groups",
+                                json={"requester_id": requester_id, "title": title, "level": level})
+
+    async def create_topic(self, requester_id: int, chat_id: int, title: str, **rules) -> dict:
+        return await self._call("POST", "/api/worker/topics",
+                                json={"requester_id": requester_id, "chat_id": chat_id, "title": title, **rules})

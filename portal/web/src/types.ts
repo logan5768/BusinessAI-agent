@@ -45,6 +45,7 @@ export interface ChatSummary {
 export interface Topic {
   id: number;
   title: string;
+  icon: string | null;
   unread: number;
   can_write: boolean;
   inbox: boolean;
