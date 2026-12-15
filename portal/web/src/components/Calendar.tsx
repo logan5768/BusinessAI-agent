@@ -92,36 +92,41 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
   );
 }
 
+const ACCENT = "#3390ec";
+
+/** Светлый цвет (жёлтый) — на нём тёмный текст, на остальных — белый. */
+function onColor(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum > 170 ? "#3d3300" : "#fff";
+}
+
+const MINE_KEY = "calendar:only-mine";
+
 export default function Calendar({ chat }: { chat: ChatDetail }) {
   const nav = useNavigate();
   const tagColor = useTagColor();
+  const me = useStore((s) => s.me)!;
   const today = new Date();
-  const ACCENT = "#3390ec";
-  // цвет события: тег (свой — в первую очередь), «для всех» — синий
-  const colorOf = (e: CalEvent) => {
-    if (!e.tags.length) return ACCENT;
-    const me = useStore.getState().me;
-    const own = e.tags.find((t) => t === me?.department || me?.tags.includes(t));
-    return tagColor(own || e.tags[0]);
-  };
-  const fill = (evs: CalEvent[]): { style?: React.CSSProperties; solid: boolean } => {
-    if (!evs.length) return { solid: false };
-    const seen = new Map<string, boolean>();
-    for (const e of [...evs].sort((x, y) => Number(y.mine) - Number(x.mine))) {
-      const c = colorOf(e);
-      seen.set(c, (seen.get(c) || false) || e.mine);
-    }
-    // все дни с событиями закрашены непрозрачно; не своего отдела — тот же цвет под серой маской
-    const parts = [...seen].map(([c, mine]) => (mine ? c : `color-mix(in srgb, ${c} 40%, #a3a9b0)`));
-    const step = 100 / parts.length;
-    const background = parts.length === 1 ? parts[0]
-      : `linear-gradient(135deg, ${parts.map((p, i) => `${p} ${i * step}% ${(i + 1) * step}%`).join(", ")})`;
-    return { style: { background }, solid: true };
-  };
   const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [day, setDay] = useState(today);
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [edit, setEdit] = useState<CalEvent | "new" | null>(null);
+  const [onlyMine, setOnlyMine] = useState(() => {
+    try { return localStorage.getItem(MINE_KEY) === "1"; } catch { return false; }
+  });
+  const chooseMine = (v: boolean) => {
+    setOnlyMine(v);
+    try { localStorage.setItem(MINE_KEY, v ? "1" : "0"); } catch { /* ignore */ }
+  };
+
+  const ownTags = [me.department, ...me.tags].filter(Boolean) as string[];
+  // ваше событие: вашего отдела или тега, или для всех; остальное — других отделов
+  const active = (e: CalEvent) => e.mine || !e.tags.length;
+  const colorOf = (e: CalEvent) => {
+    if (!e.tags.length) return ACCENT;
+    return tagColor(e.tags.find((t) => ownTags.includes(t)) || e.tags[0]);
+  };
 
   const load = useCallback(() => {
     const start = new Date(month.getFullYear(), month.getMonth(), 1 - 7);
@@ -136,16 +141,35 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
     return () => window.removeEventListener("portal:events", on);
   }, [chat.id, load]);
 
+  const shown = onlyMine ? events.filter(active) : events;
   const byDay = useMemo(() => {
     const m: Record<string, CalEvent[]> = {};
-    for (const e of events) (m[dayKey(new Date(e.starts_at))] ||= []).push(e);
+    for (const e of shown) (m[dayKey(new Date(e.starts_at))] ||= []).push(e);
+    for (const k in m) m[k].sort((a, b) => Number(active(b)) - Number(active(a)) || a.starts_at.localeCompare(b.starts_at));
     return m;
-  }, [events]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown]);
+  const otherTags = [...new Set(events.filter((e) => !active(e)).flatMap((e) => e.tags))];
   const first = (month.getDay() + 6) % 7;
   const cells = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i - first + 1));
   const list = byDay[dayKey(day)] || [];
+  const mineList = list.filter(active);
+  const otherList = list.filter((e) => !active(e));
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
   const done = () => { setEdit(null); load(); useStore.getState().loadChat(chat.id).catch(() => {}); };
+  const cv = (c: string) => ({ "--c": c } as React.CSSProperties);
+
+  const row = (e: CalEvent) => (
+    <div key={e.id} className={`ev-row ${active(e) ? "" : "other"}`} style={cv(colorOf(e))} onClick={() => e.can_edit && setEdit(e)}>
+      <div className="ev-time">{eventWhen(e, false)}</div>
+      <div className="ev-body">
+        <b><Emojify text={e.title} /></b>
+        {(e.place || e.notes) && <small>{[e.place, e.notes].filter(Boolean).join(" · ")}</small>}
+        <span className="ev-tags">{e.tags.length ? e.tags.map((t) => <i key={t} style={cv(tagColor(t))}>{t}</i>)
+          : <i style={cv(ACCENT)}>Для всех</i>}</span>
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -155,42 +179,74 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
         <button className="icon-btn" title="Новое событие" onClick={() => setEdit("new")}><Plus /></button>
       </div>
       <div className="page">
-        <div className="page-inner">
+        <div className="page-inner wide">
           <div className="card-box cal">
             <div className="cal-head">
               <button className="icon-btn" onClick={() => shift(-1)}>‹</button>
               <b>{MONTHS[month.getMonth()]} {month.getFullYear()}</b>
               <button className="icon-btn" onClick={() => shift(1)}>›</button>
             </div>
+            <div className="cal-bar">
+              <div className="cal-legend">
+                {ownTags.map((t) => <span key={t} className="lg"><i className="sw" style={cv(tagColor(t))} />{t}</span>)}
+                <span className="lg"><i className="sw" style={cv(ACCENT)} />для всех</span>
+                {!onlyMine && (
+                  <span className="lg muted-lg"><i className="sw off" />
+                    другие отделы{otherTags.length > 0 && <span className="lg-dots">{otherTags.map((t) => <em key={t} title={t} style={cv(tagColor(t))} />)}</span>}
+                  </span>
+                )}
+              </div>
+              <div className="cal-switch">
+                <button className={!onlyMine ? "on" : ""} onClick={() => chooseMine(false)}>Все отделы</button>
+                <button className={onlyMine ? "on" : ""} onClick={() => chooseMine(true)}>Только мои</button>
+              </div>
+            </div>
+            {!ownTags.length && <p className="hint" style={{ padding: "0 14px" }}>Выберите отдел в настройках — дни вашего отдела будут выделены его цветом.</p>}
             <div className="cal-grid">
               {WEEK.map((w) => <span key={w} className="wd">{w}</span>)}
               {cells.map((d) => {
-                const f = fill(byDay[dayKey(d)] || []);
-                const cls = [d.getMonth() !== month.getMonth() && "other", dayKey(d) === dayKey(today) && "today",
-                  dayKey(d) === dayKey(day) && "sel", f.style && "busy", f.solid && "solid"].filter(Boolean).join(" ");
+                const evs = byDay[dayKey(d)] || [];
+                const mine = evs.filter(active);
+                const others = evs.filter((e) => !active(e));
+                const base = mine[0] ? colorOf(mine[0]) : null;
+                const cls = ["cal-day", base ? "mine" : others.length ? "others" : "",
+                  d.getMonth() !== month.getMonth() && "out", dayKey(d) === dayKey(today) && "today",
+                  dayKey(d) === dayKey(day) && "sel"].filter(Boolean).join(" ");
+                const style = base ? ({ "--c": base, "--on": onColor(base) } as React.CSSProperties) : undefined;
+                const dots = [...new Set(others.map(colorOf))].slice(0, 4);
                 return (
-                  <button key={dayKey(d)} className={cls} style={f.style} onClick={() => setDay(d)}>{d.getDate()}</button>
+                  <button key={dayKey(d)} className={cls} style={style} onClick={() => setDay(d)}
+                          title={evs.map((e) => e.title).join("\n") || undefined}>
+                    <span className="num">{d.getDate()}</span>
+                    {evs.length > 0 && (
+                      <span className="pills">
+                        {evs.slice(0, 2).map((e) => (
+                          <i key={e.id} className={active(e) ? "p-mine" : "p-other"} style={cv(colorOf(e))}>
+                            {e.title}
+                          </i>
+                        ))}
+                        {evs.length > 2 && <i className="more">ещё {evs.length - 2}</i>}
+                      </span>
+                    )}
+                    {dots.length > 0 && <span className="dots">{dots.map((c) => <em key={c} style={cv(c)} />)}</span>}
+                  </button>
                 );
               })}
             </div>
           </div>
           <div className="section">{day.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</div>
           <div className="card-box">
-            {list.length === 0 && <div className="ev-empty">Событий нет</div>}
-            {list.map((e) => (
-              <div key={e.id} className={`ev-row ${e.mine ? "" : "other"}`} style={{ "--c": colorOf(e) } as React.CSSProperties}
-                   onClick={() => e.can_edit && setEdit(e)}>
-                <div className="ev-time">{eventWhen(e, false)}</div>
-                <div className="ev-body">
-                  <b><Emojify text={e.title} /></b>
-                  {(e.place || e.notes) && <small>{[e.place, e.notes].filter(Boolean).join(" · ")}</small>}
-                  <span className="ev-tags">{e.tags.length ? e.tags.map((t) => <i key={t} style={{ "--c": tagColor(t) } as React.CSSProperties}>{t}</i>)
-                    : <i style={{ "--c": ACCENT } as React.CSSProperties}>Для всех</i>}</span>
-                </div>
-              </div>
-            ))}
+            {mineList.length ? mineList.map(row)
+              : <div className="ev-empty">{otherList.length ? "У вас в этот день событий нет" : "Событий нет"}</div>}
           </div>
-          <p className="hint center">Яркий цвет — события вашего отдела, приглушённый серым — для всех и других отделов. Отмечайте события своим тегом. Кот ИИ тоже знает календарь.</p>
+          {otherList.length > 0 && (
+            <>
+              <div className="section">Другие отделы</div>
+              <div className="card-box">{otherList.map(row)}</div>
+            </>
+          )}
+          <p className="hint center">Цветом выделены дни вашего отдела и события для всех. Серые дни — события только других отделов.
+            Отмечайте события своим тегом. Кот ИИ тоже знает календарь.</p>
         </div>
       </div>
       {edit && <EventEditor chat={chat} ev={edit === "new" ? null : edit} day={day} onClose={() => setEdit(null)} onDone={done} />}
