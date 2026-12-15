@@ -23,9 +23,12 @@ HEADERS = {"X-Portal": "1"}
 @pytest.fixture(autouse=True)
 async def fresh_db():
     from app import models  # noqa: F401
+    from app.chats import seed
     async with db.engine.begin() as conn:
         await conn.run_sync(db.Base.metadata.drop_all)
         await conn.run_sync(db.Base.metadata.create_all)
+    async with db.Session() as s:
+        await seed(s)
     for limit in (auth.join_limit, auth.link_start_limit, auth.link_confirm_limit):
         limit.reset()
     yield

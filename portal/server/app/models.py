@@ -143,3 +143,76 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+
+
+# --- чаты и сообщения ---------------------------------------------------------------
+
+class Chat(Base):
+    """kind: group — группа с топиками; dm — личный чат двоих; assistant — чат с ИИ помощником;
+    service — служебные уведомления сотруднику (коды входа и т. п.)."""
+    __tablename__ = "chats"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    key: Mapped[str | None] = mapped_column(String(64), unique=True)  # группа из настроек / dm:1:2 / assistant:1:5
+    title: Mapped[str] = mapped_column(String(120), default="")
+    level: Mapped[int] = mapped_column(Integer, default=1)          # группа: минимальный уровень участников
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    last_message_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+
+    topics: Mapped[list["Topic"]] = relationship(back_populates="chat", order_by="Topic.position")
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(80))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    write_tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # писать могут только эти теги и админы
+    inbox_tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # приём: видят автор и эти теги
+    assistant: Mapped[bool] = mapped_column(Boolean, default=False)     # здесь отвечает ИИ помощник
+    loud: Mapped[bool] = mapped_column(Boolean, default=False)          # push у всех (оповещения)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+    chat: Mapped[Chat] = relationship(back_populates="topics")
+
+
+class ChatMember(Base):
+    __tablename__ = "chat_members"
+
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    joined_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+
+class ReadState(Base):
+    """Прочитано и уведомления — по чату и топику (topic_id 0 — чат без топиков)."""
+    __tablename__ = "read_states"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), primary_key=True)
+    topic_id: Mapped[int] = mapped_column(Integer, primary_key=True, default=0)
+    last_read_id: Mapped[int] = mapped_column(Integer, default=0)
+    push: Mapped[bool | None] = mapped_column(Boolean)   # None — по умолчанию (по отделу)
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(16), default="text")  # text | media | sticker | poll | service
+    text: Mapped[str] = mapped_column(Text, default="")
+    reply_to_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id", ondelete="SET NULL"))
+    forward: Mapped[dict | None] = mapped_column(JSON)          # {"from": имя, "chat": название}
+    audience_id: Mapped[int | None] = mapped_column(Integer)    # топик-приём: чей это разговор
+    buttons: Mapped[list | None] = mapped_column(JSON)          # кнопки под сообщением [[{text, data|url}]]
+    extra: Mapped[dict | None] = mapped_column(JSON)            # стикер, данные опроса и т. п.
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    edited_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    deleted_at: Mapped[datetime | None] = mapped_column(TZDateTime())

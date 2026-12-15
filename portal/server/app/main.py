@@ -5,23 +5,31 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db
+from . import chats, db
 from .company import company
 from .routers import admin, auth
+from .routers import chats as chats_router
 from .settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
+async def startup() -> None:
+    await db.create_all()
+    async with db.Session() as session:
+        await chats.seed(session)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await db.create_all()
+    await startup()
     yield
 
 
 app = FastAPI(title=f"Портал {company.name}", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(chats_router.router)
 
 
 @app.get("/api/health")
