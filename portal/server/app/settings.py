@@ -1,0 +1,35 @@
+"""Настройки сервера из переменных окружения."""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent  # portal/server
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    public_url: str          # https://portal.example.com — для ссылок в QR
+    company_config: Path
+    data_dir: Path           # вложения и прочие файлы
+    web_dir: Path            # собранный веб-интерфейс
+
+    @property
+    def cookie_secure(self) -> bool:
+        return self.public_url.startswith("https://")
+
+
+def load() -> Settings:
+    data_dir = Path(os.environ.get("PORTAL_DATA_DIR") or ROOT / "data")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return Settings(
+        database_url=os.environ.get("DATABASE_URL") or f"sqlite+aiosqlite:///{data_dir / 'portal.db'}",
+        public_url=(os.environ.get("PUBLIC_URL") or "http://localhost:8000").rstrip("/"),
+        company_config=Path(os.environ.get("COMPANY_CONFIG") or ROOT.parent / "config" / "company.yaml"),
+        data_dir=data_dir,
+        web_dir=Path(os.environ.get("PORTAL_WEB_DIR") or ROOT.parent / "web" / "dist"),
+    )
+
+
+settings = load()

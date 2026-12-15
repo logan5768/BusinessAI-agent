@@ -23,3 +23,6 @@ Thumbs.db
 
 # Настройки конкретной компании (пример — config/company.example.yaml)
 config/company.yaml
+portal/config/company.yaml
+portal/server/data/
+.pytest_cache/

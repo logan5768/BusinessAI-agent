@@ -1,0 +1,145 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, TypeDecorator
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class TZDateTime(TypeDecorator):
+    """Время всегда в UTC и с часовым поясом (SQLite его не хранит — восстанавливаем)."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value
+
+
+# --- люди и устройства --------------------------------------------------------------
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(40))
+    last_name: Mapped[str] = mapped_column(String(40))
+    department: Mapped[str | None] = mapped_column(String(32))   # тег отдела
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # особые теги (выдаёт владелец)
+    level: Mapped[int] = mapped_column(Integer, default=1)       # уровень доступа: 1 или 2
+    role: Mapped[str] = mapped_column(String(16), default="member")  # owner | admin | member
+    assistant_level: Mapped[int | None] = mapped_column(Integer)  # не None — это ИИ помощник
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+
+    devices: Mapped[list["Device"]] = relationship(back_populates="user")
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role in ("owner", "admin")
+
+
+class Device(Base):
+    """Вошедшее устройство: сессия (cookie) привязана к нему."""
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    revoked_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    push_subscription: Mapped[dict | None] = mapped_column(JSON)
+
+    user: Mapped[User] = relationship(back_populates="devices")
+
+
+# --- вход ----------------------------------------------------------------------------
+
+class Invite(Base):
+    """QR-приглашение. kind: group — новый сотрудник; personal — новое устройство сотрудника user_id;
+    owner — первый владелец (одноразовое)."""
+    __tablename__ = "invites"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(16), default="group")
+    level: Mapped[int] = mapped_column(Integer, default=1)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    note: Mapped[str] = mapped_column(String(120), default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    expires_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    def usable(self) -> bool:
+        if self.revoked:
+            return False
+        if self.expires_at and self.expires_at < now():
+            return False
+        return self.max_uses is None or self.uses < self.max_uses
+
+
+class AuthEvent(Base):
+    """Журнал входов: регистрация, новое устройство, выход."""
+    __tablename__ = "auth_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event: Mapped[str] = mapped_column(String(24))   # register | link_device | personal_qr | owner | logout
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="SET NULL"))
+    invite_id: Mapped[int | None] = mapped_column(ForeignKey("invites.id", ondelete="SET NULL"))
+    full_name: Mapped[str] = mapped_column(String(90), default="")
+    department: Mapped[str] = mapped_column(String(32), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+
+class LinkRequest(Base):
+    """Запрос входа с нового устройства: код уходит на уже вошедшие устройства сотрудника."""
+    __tablename__ = "link_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(32), unique=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    expires_at: Mapped[datetime] = mapped_column(TZDateTime())
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LinkCode(Base):
+    __tablename__ = "link_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("link_requests.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    code: Mapped[str] = mapped_column(String(8))
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)

@@ -1,0 +1,177 @@
+"""Администрирование: QR-приглашения, сотрудники и их устройства, журнал входов."""
+
+import io
+from datetime import timedelta
+
+import qrcode
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response as RawResponse
+from pydantic import BaseModel, Field
+from qrcode.image.pure import PyPNGImage
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from ..company import company
+from ..db import get_session
+from ..deps import require_admin
+from ..membership import sync_memberships
+from ..models import AuthEvent, Device, Invite, User, now
+from ..security import new_token
+from ..settings import settings
+from .auth import log_event
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def invite_url(inv: Invite) -> str:
+    return f"{settings.public_url}/join/{inv.token}"
+
+
+def qr_png(data: str) -> bytes:
+    buf = io.BytesIO()
+    qrcode.make(data, image_factory=PyPNGImage, box_size=10, border=2).save(buf)
+    return buf.getvalue()
+
+
+def invite_payload(inv: Invite) -> dict:
+    return {"id": inv.id, "kind": inv.kind, "level": inv.level, "user_id": inv.user_id, "note": inv.note,
+            "url": invite_url(inv), "created_at": inv.created_at, "expires_at": inv.expires_at,
+            "max_uses": inv.max_uses, "uses": inv.uses, "revoked": inv.revoked, "usable": inv.usable()}
+
+
+async def create_invite(session: AsyncSession, *, kind: str, level: int, created_by: int | None = None,
+                        user_id: int | None = None, hours: float | None = None, max_uses: int | None = None,
+                        note: str = "") -> Invite:
+    inv = Invite(token=new_token(24), kind=kind, level=level, user_id=user_id, created_by=created_by,
+                 expires_at=now() + timedelta(hours=hours) if hours else None, max_uses=max_uses, note=note[:120])
+    session.add(inv)
+    await session.flush()
+    return inv
+
+
+# --- QR-приглашения -------------------------------------------------------------------
+
+class InviteForm(BaseModel):
+    kind: str = Field("group", pattern="^(group|personal)$")
+    level: int = Field(1, ge=1, le=2)
+    user_id: int | None = None
+    hours: float | None = Field(168, gt=0, le=24 * 365)   # по умолчанию неделя
+    max_uses: int | None = Field(None, ge=1)
+    note: str = ""
+
+
+@router.post("/invites")
+async def new_invite(form: InviteForm, admin: User = Depends(require_admin),
+                     session: AsyncSession = Depends(get_session)) -> dict:
+    if form.level == 2 and admin.role != "owner":
+        raise HTTPException(403, "QR второго уровня выпускает только владелец")
+    level = form.level
+    if form.kind == "personal":
+        user = await session.get(User, form.user_id) if form.user_id else None
+        if user is None or user.assistant_level is not None:
+            raise HTTPException(404, "Нет такого сотрудника")
+        level, form.max_uses = user.level, 1
+    inv = await create_invite(session, kind=form.kind, level=level, created_by=admin.id, user_id=form.user_id,
+                              hours=form.hours, max_uses=form.max_uses, note=form.note)
+    await session.commit()
+    return invite_payload(inv)
+
+
+@router.get("/invites")
+async def list_invites(admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> list:
+    rows = (await session.scalars(select(Invite).where(Invite.kind != "owner").order_by(Invite.id.desc()))).all()
+    return [invite_payload(i) for i in rows if admin.role == "owner" or i.level == 1]
+
+
+@router.get("/invites/{invite_id}/qr.png")
+async def invite_qr(invite_id: int, admin: User = Depends(require_admin),
+                    session: AsyncSession = Depends(get_session)) -> RawResponse:
+    inv = await session.get(Invite, invite_id)
+    if inv is None or (inv.level == 2 and admin.role != "owner"):
+        raise HTTPException(404, "Нет такого приглашения")
+    return RawResponse(qr_png(invite_url(inv)), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/invites/{invite_id}")
+async def revoke_invite(invite_id: int, admin: User = Depends(require_admin),
+                        session: AsyncSession = Depends(get_session)) -> dict:
+    inv = await session.get(Invite, invite_id)
+    if inv is None or (inv.level == 2 and admin.role != "owner"):
+        raise HTTPException(404, "Нет такого приглашения")
+    inv.revoked = True
+    await session.commit()
+    return {"ok": True}
+
+
+# --- сотрудники ------------------------------------------------------------------------
+
+def user_payload(u: User, with_devices: bool = False) -> dict:
+    out = {"id": u.id, "full_name": u.full_name, "first_name": u.first_name, "last_name": u.last_name,
+           "department": u.department, "tags": u.tags, "level": u.level, "role": u.role, "blocked": u.blocked,
+           "created_at": u.created_at, "last_seen_at": u.last_seen_at}
+    if with_devices:
+        out["devices"] = [{"id": d.id, "user_agent": d.user_agent, "ip": d.ip, "created_at": d.created_at,
+                           "last_seen_at": d.last_seen_at} for d in u.devices if d.revoked_at is None]
+    return out
+
+
+@router.get("/users")
+async def list_users(admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> list:
+    rows = (await session.scalars(select(User).options(selectinload(User.devices))
+                                  .where(User.assistant_level.is_(None)).order_by(User.last_name))).all()
+    return [user_payload(u, with_devices=True) for u in rows]
+
+
+class UserPatch(BaseModel):
+    department: str | None = None
+    tags: list[str] | None = None
+    level: int | None = Field(None, ge=1, le=2)
+    role: str | None = Field(None, pattern="^(admin|member)$")
+    blocked: bool | None = None
+
+
+@router.patch("/users/{user_id}")
+async def patch_user(user_id: int, form: UserPatch, request: Request, admin: User = Depends(require_admin),
+                     session: AsyncSession = Depends(get_session)) -> dict:
+    user = await session.get(User, user_id)
+    if user is None or user.assistant_level is not None:
+        raise HTTPException(404, "Нет такого сотрудника")
+    if user.role == "owner" and admin.id != user.id:
+        raise HTTPException(403, "Владельца меняет только он сам")
+    owner_only = form.tags is not None or form.level is not None or form.role is not None
+    if owner_only and admin.role != "owner":
+        raise HTTPException(403, "Теги, уровень доступа и роли меняет только владелец")
+    if form.department is not None:
+        if not company.is_department(form.department):
+            raise HTTPException(422, "Нет такого отдела")
+        user.department = form.department
+    if form.tags is not None:
+        bad = [t for t in form.tags if t not in company.special_tags]
+        if bad:
+            raise HTTPException(422, f"Нет таких особых тегов: {', '.join(bad)}")
+        user.tags = list(dict.fromkeys(form.tags))
+        if user.tags:
+            user.level = 2  # особый тег даёт второй уровень доступа
+    if form.level is not None:
+        user.level = form.level
+    if form.role is not None and user.role != "owner":
+        user.role = form.role
+    if form.blocked is not None and user.role != "owner":
+        user.blocked = form.blocked
+        if form.blocked:
+            for d in (await session.scalars(select(Device).where(Device.user_id == user.id))).all():
+                d.revoked_at = d.revoked_at or now()
+    log_event(session, "admin_change", request, user)
+    await sync_memberships(session, user)
+    await session.commit()
+    return user_payload(user)
+
+
+@router.get("/events")
+async def events(limit: int = 200, admin: User = Depends(require_admin),
+                 session: AsyncSession = Depends(get_session)) -> list:
+    rows = (await session.scalars(select(AuthEvent).order_by(AuthEvent.id.desc()).limit(min(limit, 1000)))).all()
+    return [{"id": e.id, "event": e.event, "user_id": e.user_id, "full_name": e.full_name,
+             "department": e.department, "ip": e.ip, "user_agent": e.user_agent, "created_at": e.created_at}
+            for e in rows]
