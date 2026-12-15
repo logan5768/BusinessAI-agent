@@ -31,10 +31,34 @@ async def startup() -> None:
             await demo.seed_demo(session)
 
 
+async def demo_autosave() -> None:
+    """Демо сохраняется в файл сам (каждые 10 минут и при остановке) — правки в демо не теряются."""
+    import asyncio
+
+    from .cli import _snapshot, demo_save
+    if not _snapshot().parent.exists():
+        return
+    try:
+        while True:
+            await asyncio.sleep(600)
+            await asyncio.to_thread(demo_save)
+    except asyncio.CancelledError:
+        await asyncio.to_thread(demo_save)
+        raise
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
     await startup()
+    saver = asyncio.create_task(demo_autosave()) if settings.demo else None
     yield
+    if saver is not None:
+        saver.cancel()
+        try:
+            await saver
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
 
 
 app = FastAPI(title=f"Портал {company.name}", lifespan=lifespan, docs_url=None, redoc_url=None)

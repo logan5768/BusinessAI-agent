@@ -6,6 +6,7 @@ import { Emojify } from "../emoji";
 import { useStore } from "../store";
 import type { ChatSummary, Message, UserBrief } from "../types";
 import { listTime, preview } from "../util";
+import { CompanySwitcher } from "./Companies";
 import { UserTags } from "./Tags";
 import { Back, Close, Lock, Pencil, Search, Settings, Shield } from "./Icons";
 import { Avatar, Modal, toast } from "./ui";
@@ -158,6 +159,7 @@ export default function Sidebar() {
   return (
     <aside className="sidebar" style={{ position: "relative" }}>
       <div className="header">
+        <CompanySwitcher />
         <button className="icon-btn" onClick={() => nav("/settings")} title="Настройки"><Settings /></button>
         <div className="search-box">
           <Search width={18} />

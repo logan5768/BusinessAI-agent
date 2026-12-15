@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Back, Logout, Shield } from "../components/Icons";
 import { Avatar, Toggle, toast } from "../components/ui";
+import Companies from "../components/Companies";
 import { UserTags } from "../components/Tags";
 import { useStore } from "../store";
 import type { Device } from "../types";
@@ -109,6 +110,10 @@ export default function SettingsPage() {
                 <small>{company?.name} · {me.level > 1 ? "второй уровень доступа" : "сотрудник"}{me.role === "owner" ? " · владелец" : me.role === "admin" ? " · администратор" : ""}</small>
               </div>
             </div>
+          </div>
+
+          <div className="card-box co-card">
+            <Companies />
           </div>
 
           <div className="card-box">
