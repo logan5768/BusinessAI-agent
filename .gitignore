@@ -26,3 +26,5 @@ config/company.yaml
 portal/config/company.yaml
 portal/server/data/
 .pytest_cache/
+portal/web/node_modules/
+portal/web/dist/

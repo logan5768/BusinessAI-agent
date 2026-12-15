@@ -157,7 +157,8 @@ def user_brief(u: User | None) -> dict | None:
     if u is None:
         return None
     return {"id": u.id, "name": u.full_name, "department": u.department, "tags": u.tags,
-            "assistant": u.assistant_level is not None, "online": hub.online(u.id)}
+            "assistant": u.assistant_level is not None, "assistant_level": u.assistant_level,
+            "online": hub.online(u.id), "last_seen_at": u.last_seen_at}
 
 
 def reactions_payload(reacts) -> list[dict]:

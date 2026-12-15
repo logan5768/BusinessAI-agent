@@ -1,0 +1,424 @@
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+
+import { api, qs } from "../api";
+import { key, useStore } from "../store";
+import type { Attachment, ChatDetail, ChatSummary, Message, Topic, UserBrief } from "../types";
+import { dayLabel, lastSeen, plural, preview, sameDay } from "../util";
+import { chatAvatar } from "./Sidebar";
+import Composer from "./Composer";
+import {
+  Back, Bell, BellOff, Bot, Close, Copy, Down, Download, Edit, Forward, Hash, Inbox, Megaphone, Pin, Reply, Trash, Users,
+} from "./Icons";
+import MessageItem from "./MessageItem";
+import { Avatar, Menu, MenuItem, Modal, Spinner, toast } from "./ui";
+
+const EMPTY: Message[] = [];
+
+function topicIcon(t: Topic) {
+  if (t.loud) return <Megaphone />;
+  if (t.inbox) return <Inbox />;
+  if (t.assistant) return <Bot />;
+  return <Hash />;
+}
+
+async function setPush(chatId: number, topicId: number | null, push: boolean) {
+  try {
+    await api.put(`/api/chats/${chatId}/notify`, { topic_id: topicId, push });
+    await useStore.getState().loadChat(chatId);
+    toast(push ? "Уведомления включены" : "Уведомления выключены");
+  } catch (e) {
+    toast((e as Error).message);
+  }
+}
+
+function TopicList({ chat }: { chat: ChatDetail }) {
+  const nav = useNavigate();
+  return (
+    <>
+      <div className="header">
+        <button className="icon-btn" onClick={() => nav("/")}><Back /></button>
+        {chatAvatar(chat, 40)}
+        <div className="title"><b>{chat.title}</b><small>{plural(chat.members, ["участник", "участника", "участников"])}</small></div>
+        <MembersButton chatId={chat.id} />
+      </div>
+      <div className="page">
+        <div className="page-inner">
+          <div className="card-box">
+            {chat.topics.map((t) => (
+              <div key={t.id} className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)}>
+                <div className="avatar" style={{ width: 40, height: 40, background: "var(--accent-soft)", color: "var(--accent)" }}>{topicIcon(t)}</div>
+                <div className="body">
+                  <div className="line"><span className="name">{t.title}</span>{!t.push && <BellOff width={14} className="muted" />}</div>
+                  <div className="sub">
+                    {t.loud ? "Оповещения" : t.inbox ? "Приём документов: сообщения видите только вы и получатели"
+                      : t.assistant ? "Здесь отвечает ИИ помощник" : !t.can_write ? "Только чтение" : "Обсуждение"}
+                  </div>
+                </div>
+                {t.unread > 0 && <span className={`badge ${t.push ? "" : "muted"}`}>{t.unread}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function MembersButton({ chatId }: { chatId: number }) {
+  const [list, setList] = useState<UserBrief[] | null>(null);
+  const nav = useNavigate();
+  const me = useStore((s) => s.me);
+  async function dm(u: UserBrief) {
+    if (u.assistant || u.id === me?.id) return;
+    const r = await api.post<{ chat_id: number }>(`/api/dm/${u.id}`);
+    await useStore.getState().loadChats();
+    setList(null);
+    nav(`/chat/${r.chat_id}`);
+  }
+  return (
+    <>
+      <button className="icon-btn" title="Участники" onClick={() => api.get<UserBrief[]>(`/api/chats/${chatId}/members`).then(setList)}><Users /></button>
+      {list && (
+        <Modal title={`Участники: ${list.length}`} onClose={() => setList(null)}>
+          {list.map((u) => (
+            <div key={u.id} className="row" style={{ margin: 0 }} onClick={() => dm(u)}>
+              <Avatar id={u.id} name={u.name} size={40} online={u.online} />
+              <div className="body">
+                <div className="name">{u.name}</div>
+                <div className="sub">{u.assistant ? "ИИ помощник" : [u.department, ...u.tags].filter(Boolean).join(" · ")}</div>
+              </div>
+            </div>
+          ))}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function ForwardDialog({ msg, onClose }: { msg: Message; onClose: () => void }) {
+  const chats = useStore((s) => s.chats).filter((c) => c.kind !== "service");
+  const [group, setGroup] = useState<ChatDetail | null>(null);
+  const nav = useNavigate();
+  async function send(chatId: number, topicId: number | null) {
+    try {
+      await api.post(`/api/messages/${msg.id}/forward`, { chat_id: chatId, topic_id: topicId });
+      onClose();
+      toast("Переслано");
+      nav(`/chat/${chatId}${qs({ topic: topicId })}`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  async function pick(c: ChatSummary) {
+    if (c.kind === "group") setGroup(await useStore.getState().loadChat(c.id));
+    else send(c.id, null);
+  }
+  return (
+    <Modal title={group ? `${group.title}: топик` : "Переслать в…"} onClose={onClose}>
+      {group
+        ? group.topics.filter((t) => t.can_write).map((t) => (
+            <div key={t.id} className="row" style={{ margin: 0 }} onClick={() => send(group.id, t.id)}>
+              <span className="muted">{topicIcon(t)}</span><div className="body"><div className="name">{t.title}</div></div>
+            </div>
+          ))
+        : chats.map((c) => (
+            <div key={c.id} className="row" style={{ margin: 0 }} onClick={() => pick(c)}>
+              {chatAvatar(c, 40)}<div className="body"><div className="name">{c.title}</div></div>
+            </div>
+          ))}
+    </Modal>
+  );
+}
+
+function Lightbox({ items, index, onClose }: { items: Attachment[]; index: number; onClose: () => void }) {
+  const [i, setI] = useState(index);
+  const a = items[i];
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") setI((x) => Math.min(items.length - 1, x + 1));
+      if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1));
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [items.length, onClose]);
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <div className="lb-top" onClick={(e) => e.stopPropagation()}>
+        {items.length > 1 && <span style={{ color: "#fff", alignSelf: "center", marginRight: "auto", paddingLeft: 8 }}>{i + 1} из {items.length}</span>}
+        <a className="icon-btn" href={`${a.url}?download=1`} download={a.filename}><Download /></a>
+        <button className="icon-btn" onClick={onClose}><Close /></button>
+      </div>
+      <div className="lb-body" onClick={(e) => {
+        if (items.length < 2) return;
+        e.stopPropagation();
+        const half = (e.currentTarget as HTMLElement).clientWidth / 2;
+        setI((x) => (e.clientX > half ? Math.min(items.length - 1, x + 1) : Math.max(0, x - 1)));
+      }}>
+        {a.kind === "video" ? <video src={a.url} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} /> : <img src={a.url} alt="" />}
+      </div>
+    </div>
+  );
+}
+
+function PinnedBar({ chatId, topicId, onJump, version }: { chatId: number; topicId: number | null; onJump: (id: number) => void; version: number }) {
+  const [pins, setPins] = useState<Message[]>([]);
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    api.get<Message[]>(`/api/chats/${chatId}/pins${qs({ topic_id: topicId })}`).then((p) => { setPins(p); setIdx(0); }).catch(() => setPins([]));
+  }, [chatId, topicId, version]);
+  if (!pins.length) return null;
+  const p = pins[idx % pins.length];
+  return (
+    <div className="pinned-bar" onClick={() => { onJump(p.id); setIdx(idx + 1); }}>
+      <Pin width={18} className="muted" />
+      <div className="pb"><b>Закреплено{pins.length > 1 ? ` ${(idx % pins.length) + 1}/${pins.length}` : ""}</b><span>{preview(p.kind, p.text)}</span></div>
+    </div>
+  );
+}
+
+function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }) {
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const me = useStore((s) => s.me)!;
+  const k = key(chat.id, topic?.id);
+  const messages = useStore((s) => s.messages[k]) || EMPTY;
+  const hasMore = useStore((s) => s.hasMore[k]);
+  const peerRead = useStore((s) => s.peerRead[k] || 0);
+  const typing = useStore((s) => s.typing[k]);
+  const online = useStore((s) => s.online);
+  const reactions = useStore((s) => s.reactions);
+  const scroller = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const prevHeight = useRef<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [menu, setMenu] = useState<{ m: Message; x: number; y: number } | null>(null);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [lightbox, setLightbox] = useState<{ items: Attachment[]; index: number } | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  const [showJump, setShowJump] = useState(false);
+  const [pinVersion, setPinVersion] = useState(0);
+  const [, tick] = useState(0);
+  const topicId = topic?.id ?? null;
+
+  const scrollToBottom = useCallback(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const jumpTo = useCallback(async (id: number) => {
+    const find = () => scroller.current?.querySelector(`[data-mid="${id}"]`);
+    if (!find()) {
+      const data = await api.get<{ messages: Message[] }>(`/api/chats/${chat.id}/messages${qs({ topic_id: topicId, around_id: id, limit: 60 })}`);
+      useStore.setState((s) => ({ messages: { ...s.messages, [k]: data.messages }, hasMore: { ...s.hasMore, [k]: true } }));
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    find()?.scrollIntoView({ block: "center" });
+    setHighlight(id);
+    window.setTimeout(() => setHighlight(0), 1500);
+  }, [chat.id, topicId, k]);
+
+  // загрузка при открытии; переход к сообщению из поиска или уведомления
+  useEffect(() => {
+    setReplyTo(null);
+    setEditing(null);
+    atBottom.current = true;
+    const target = Number(params.get("msg") || 0);
+    const load = target ? jumpTo(target) : useStore.getState().loadMessages(chat.id, topicId);
+    Promise.resolve(load).then(() => {
+      if (!target) requestAnimationFrame(scrollToBottom);
+      useStore.getState().markRead(chat.id, topicId);
+    }).catch((e) => toast(e.message));
+    if (target) {
+      params.delete("msg");
+      setParams(params, { replace: true });
+    }
+    const again = () => useStore.getState().loadMessages(chat.id, topicId).catch(() => {});
+    window.addEventListener("portal:reconnected", again);
+    return () => window.removeEventListener("portal:reconnected", again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.id, topicId]);
+
+  // новые сообщения: прокрутка вниз, если были внизу; отметка «прочитано»
+  const lastId = messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (prevHeight.current !== null) {
+      el.scrollTop = el.scrollHeight - prevHeight.current; // подгрузили старые — сохраняем позицию
+      prevHeight.current = null;
+    } else if (atBottom.current) {
+      scrollToBottom();
+    }
+  }, [messages, scrollToBottom]);
+  // картинки догружаются и меняют высоту ленты — остаёмся внизу, если были внизу
+  useEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => atBottom.current && scrollToBottom());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scrollToBottom]);
+  useEffect(() => {
+    if (lastId && atBottom.current && document.visibilityState === "visible") useStore.getState().markRead(chat.id, topicId);
+  }, [lastId, chat.id, topicId]);
+
+  // «печатает» гаснет само
+  useEffect(() => {
+    if (!typing?.length) return;
+    const t = window.setTimeout(() => tick((x) => x + 1), 5200);
+    return () => window.clearTimeout(t);
+  }, [typing]);
+
+  async function onScroll() {
+    const el = scroller.current!;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setShowJump(!atBottom.current);
+    if (atBottom.current) useStore.getState().markRead(chat.id, topicId);
+    if (el.scrollTop < 200 && hasMore && !loading && messages.length) {
+      setLoading(true);
+      prevHeight.current = el.scrollHeight;
+      try {
+        await useStore.getState().loadMessages(chat.id, topicId, messages[0].id);
+      } finally {
+        setLoading(false);
+      }
+    }
+  }
+
+  const act = async (fn: () => Promise<unknown>, ok?: string) => {
+    setMenu(null);
+    try {
+      await fn();
+      if (ok) toast(ok);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+
+  const canWrite = topic ? topic.can_write : chat.can_write !== false;
+  const nowTyping = (typing || []).filter((t) => t.until > Date.now());
+  const peer = chat.peer && "id" in chat.peer ? chat.peer : null;
+  const subtitle = nowTyping.length
+    ? `${nowTyping.map((t) => t.name.split(" ")[0]).join(", ")} печатает…`
+    : chat.kind === "dm" && peer ? lastSeen(peer.last_seen_at, online[peer.id] ?? peer.online)
+    : chat.kind === "group" ? `${chat.title} · ${plural(chat.members, ["участник", "участника", "участников"])}`
+    : chat.kind === "assistant" ? "ИИ помощник" : "";
+  const pushOn = topic ? topic.push : chat.push !== false;
+  const isGroup = chat.kind === "group";
+
+  const items = useMemo(() => messages.map((m, i) => {
+    const prev = messages[i - 1];
+    const next = messages[i + 1];
+    const newDay = !prev || !sameDay(prev.created_at, m.created_at);
+    const sameNext = next && next.sender?.id === m.sender?.id && sameDay(next.created_at, m.created_at) && next.kind !== "service";
+    const samePrev = prev && !newDay && prev.sender?.id === m.sender?.id && prev.kind !== "service";
+    return { m, newDay, tail: !sameNext, first: !samePrev };
+  }), [messages]);
+
+  return (
+    <>
+      <div className="header">
+        <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>
+        {topic ? <div className="avatar" style={{ width: 40, height: 40, background: "var(--accent-soft)", color: "var(--accent)" }}>{topicIcon(topic)}</div> : chatAvatar(chat, 40)}
+        <div className="title"><b>{topic ? topic.title : chat.title}</b><small className={nowTyping.length ? "active" : ""}>{subtitle}</small></div>
+        {chat.kind !== "service" && (
+          <button className="icon-btn" title={pushOn ? "Выключить уведомления" : "Включить уведомления"} onClick={() => setPush(chat.id, topicId, !pushOn)}>
+            {pushOn ? <Bell /> : <BellOff />}
+          </button>
+        )}
+        {isGroup && <MembersButton chatId={chat.id} />}
+      </div>
+      <PinnedBar chatId={chat.id} topicId={topicId} onJump={jumpTo} version={pinVersion} />
+      <div className="messages" ref={scroller} onScroll={onScroll}>
+        <div className="messages-inner" ref={inner}>
+          {loading && <Spinner />}
+          {!messages.length && (
+            <div className="service">
+              {chat.kind === "assistant" ? "Напишите задачу — помощник ответит здесь." : topic?.inbox
+                ? "Отправьте документы сюда: их увидят только получатели." : "Сообщений пока нет"}
+            </div>
+          )}
+          {items.map(({ m, newDay, tail, first }) => (
+            <Fragment key={m.id}>
+              {newDay && <div className="day">{dayLabel(m.created_at)}</div>}
+              <MessageItem m={m} out={m.sender?.id === me.id} showSender={isGroup && first} tail={tail}
+                read={peerRead >= m.id} highlight={highlight === m.id}
+                onMenu={(mm, x, y) => setMenu({ m: mm, x, y })}
+                onOpenMedia={(a, all) => setLightbox({ items: all, index: all.indexOf(a) })}
+                onQuote={jumpTo} />
+            </Fragment>
+          ))}
+        </div>
+      </div>
+      {showJump && <button className="jump" onClick={scrollToBottom}><Down /></button>}
+      {canWrite ? (
+        <Composer chatId={chat.id} topicId={topicId} replyTo={replyTo} editing={editing}
+          onCancel={() => { setReplyTo(null); setEditing(null); }}
+          onSent={() => { atBottom.current = true; requestAnimationFrame(scrollToBottom); }} />
+      ) : (
+        <div className="composer-wrap"><div className="readonly-note">
+          {chat.kind === "service" ? "Служебные уведомления" : "В этом топике пишут только назначенные сотрудники"}
+        </div></div>
+      )}
+      {menu && (
+        <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (
+            <div className="react-row">
+              {reactions.map((r) => <button key={r} onClick={() => act(async () =>
+                useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${menu.m.id}/react`, { emoji: r })))}>{r}</button>)}
+            </div>
+          )}
+          {canWrite && menu.m.kind !== "deleted" && <MenuItem icon={<Reply />} onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}>Ответить</MenuItem>}
+          {menu.m.text && <MenuItem icon={<Copy />} onClick={() => act(() => navigator.clipboard.writeText(menu.m.text), "Скопировано")}>Копировать текст</MenuItem>}
+          {!["deleted", "service", "poll"].includes(menu.m.kind) && <MenuItem icon={<Forward />} onClick={() => { setForwarding(menu.m); setMenu(null); }}>Переслать</MenuItem>}
+          {menu.m.kind !== "deleted" && (
+            <MenuItem icon={<Pin />} onClick={() => act(async () => {
+              await api.post(`/api/messages/${menu.m.id}/pin`);
+              setPinVersion((v) => v + 1);
+            }, "Закреплено")}>Закрепить</MenuItem>
+          )}
+          {menu.m.kind === "poll" && menu.m.sender?.id === me.id && !menu.m.poll?.closed && (
+            <MenuItem icon={<Close />} onClick={() => act(async () => useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${menu.m.id}/close-poll`)), "Опрос завершён")}>Завершить опрос</MenuItem>
+          )}
+          {menu.m.sender?.id === me.id && ["text", "media"].includes(menu.m.kind) && (
+            <MenuItem icon={<Edit />} onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}>Изменить</MenuItem>
+          )}
+          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (me.role !== "member" && isGroup)) && (
+            <MenuItem danger icon={<Trash />} onClick={() => {
+              if (window.confirm("Удалить сообщение для всех?")) act(() => api.del(`/api/messages/${menu.m.id}`));
+              else setMenu(null);
+            }}>Удалить</MenuItem>
+          )}
+        </Menu>
+      )}
+      {forwarding && <ForwardDialog msg={forwarding} onClose={() => setForwarding(null)} />}
+      {lightbox && <Lightbox items={lightbox.items} index={lightbox.index} onClose={() => setLightbox(null)} />}
+    </>
+  );
+}
+
+export default function ChatView() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const chatId = Number(id);
+  const topicId = Number(params.get("topic") || 0) || null;
+  const detail = useStore((s) => s.details[chatId]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setError("");
+    useStore.getState().loadChat(chatId).catch((e) => setError(e.message));
+  }, [chatId, topicId]);
+
+  if (error) return <div className="empty-main"><span>{error}</span></div>;
+  if (!detail) return <Spinner />;
+  if (detail.kind === "group" && !topicId) return <TopicList chat={detail} />;
+  const topic = topicId ? detail.topics.find((t) => t.id === topicId) || null : null;
+  if (detail.kind === "group" && !topic) return <div className="empty-main"><span>Нет такого топика</span></div>;
+  return <Conversation key={`${chatId}:${topicId}`} chat={detail} topic={topic} />;
+}

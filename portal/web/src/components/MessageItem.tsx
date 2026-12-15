@@ -1,0 +1,247 @@
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { api } from "../api";
+import { useStore } from "../store";
+import type { Attachment, Message } from "../types";
+import { colorFor, duration, fileSize, time } from "../util";
+import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
+import { Avatar, toast, useLongPress } from "./ui";
+
+const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
+
+function linkify(text: string): ReactNode[] {
+  return text.split(URL_RE).map((part, i) =>
+    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : part,
+  );
+}
+
+function Stamp({ m, out, read, overlay }: { m: Message; out: boolean; read: boolean; overlay?: boolean }) {
+  return (
+    <span className={`stamp ${overlay ? "on-media" : ""}`}>
+      {m.edited_at && "изм. "}
+      {time(m.created_at)}
+      {out && (m.pending ? "⏳" : read ? <Checks /> : <Check />)}
+    </span>
+  );
+}
+
+function Photos({ items, onOpen }: { items: Attachment[]; onOpen: (a: Attachment) => void }) {
+  return (
+    <div className={`photos n${Math.min(items.length, 10)}`}>
+      {items.map((a) => (
+        <div className="cell" key={a.id} onClick={() => onOpen(a)}
+             style={items.length === 1 && a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined}>
+          {a.kind === "video" && !a.thumb_url ? (
+            <video src={a.url} preload="metadata" muted playsInline />
+          ) : (
+            <img src={a.thumb_url || a.url} alt="" loading="lazy" />
+          )}
+          {a.kind === "video" && <span className="play"><Play width={22} /></span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FileCard({ a }: { a: Attachment }) {
+  return (
+    <a className="file" href={`${a.url}?download=1`} download={a.filename}>
+      <span className="ficon"><FileIcon width={22} /></span>
+      <span className="finfo"><b>{a.filename}</b><small>{fileSize(a.size)} · <Download width={12} /> скачать</small></span>
+    </a>
+  );
+}
+
+function Voice({ a, seed }: { a: Attachment; seed: number }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [dur, setDur] = useState(a.duration || 0);
+  const bars = useRef(Array.from({ length: 32 }, (_, i) => 20 + ((Math.sin(seed * 7 + i * 1.7) + 1) * 40) % 80));
+  useEffect(() => {
+    const el = audio.current;
+    if (!el) return;
+    const tick = () => setPos(el.currentTime);
+    const meta = () => Number.isFinite(el.duration) && setDur(el.duration);
+    const end = () => { setPlaying(false); setPos(0); };
+    el.addEventListener("timeupdate", tick);
+    el.addEventListener("loadedmetadata", meta);
+    el.addEventListener("ended", end);
+    return () => {
+      el.removeEventListener("timeupdate", tick);
+      el.removeEventListener("loadedmetadata", meta);
+      el.removeEventListener("ended", end);
+    };
+  }, []);
+  const toggle = () => {
+    const el = audio.current!;
+    if (playing) el.pause();
+    else el.play().catch(() => toast("Не удалось воспроизвести"));
+    setPlaying(!playing);
+  };
+  const frac = dur ? pos / dur : 0;
+  return (
+    <div className="voice">
+      <audio ref={audio} src={a.url} preload="metadata" />
+      <button className="pbtn" onClick={toggle}>{playing ? <Pause width={20} /> : <Play width={20} />}</button>
+      <div className="wave" onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (audio.current && dur) audio.current.currentTime = ((e.clientX - r.left) / r.width) * dur;
+      }}>
+        {bars.current.map((h, i) => <i key={i} className={i / bars.current.length < frac ? "on" : ""} style={{ height: `${h}%` }} />)}
+      </div>
+      <small>{duration(playing || pos ? pos : dur)}</small>
+    </div>
+  );
+}
+
+function PollView({ m }: { m: Message }) {
+  const p = m.poll!;
+  const voted = p.my.length > 0;
+  const [sel, setSel] = useState<number[]>([]);
+  const showResults = voted || p.closed;
+  async function vote(options: number[]) {
+    try {
+      const r = await api.post<Message>(`/api/messages/${m.id}/vote`, { options });
+      useStore.getState().upsertMessage(r);
+      setSel([]);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  const pick = (i: number) => {
+    if (showResults) return;
+    if (!p.multiple) vote([i]);
+    else setSel((s) => (s.includes(i) ? s.filter((x) => x !== i) : [...s, i]));
+  };
+  return (
+    <div className="poll">
+      <div className="q">{p.question}</div>
+      <div className="kind">{p.closed ? "Опрос завершён" : p.anonymous ? "Анонимный опрос" : "Опрос"}{p.multiple ? " · несколько ответов" : ""}</div>
+      {p.options.map((o, i) => {
+        const pct = p.total_voters ? Math.round((o.count / p.total_voters) * 100) : 0;
+        return (
+          <div key={i}>
+            <button className="opt" onClick={() => pick(i)}>
+              <span className="lbl">
+                {showResults ? <span className="pct">{pct}%</span>
+                  : <span className={`chk ${sel.includes(i) ? "on" : ""}`}>{sel.includes(i) && <Check width={14} />}</span>}
+                <span>{o.text}</span>
+                {p.my.includes(i) && <Check width={16} style={{ color: "var(--accent)" }} />}
+              </span>
+              {showResults && <div className="bar" style={{ width: `${Math.max(pct, 1)}%` }} />}
+            </button>
+            {showResults && o.voters && o.voters.length > 0 && <div className="voters">{o.voters.join(", ")}</div>}
+          </div>
+        );
+      })}
+      <div className="foot">
+        <span>{p.total_voters ? `Проголосовали: ${p.total_voters}` : "Пока нет голосов"}</span>
+        {!p.closed && p.multiple && !voted && sel.length > 0 && <button className="btn flat" onClick={() => vote(sel)}>Голосовать</button>}
+        {!p.closed && voted && <button className="btn flat" onClick={() => vote([])}>Отменить голос</button>}
+      </div>
+    </div>
+  );
+}
+
+interface Props {
+  m: Message;
+  out: boolean;
+  showSender: boolean;
+  tail: boolean;
+  read: boolean;
+  highlight: boolean;
+  onMenu: (m: Message, x: number, y: number) => void;
+  onOpenMedia: (a: Attachment, all: Attachment[]) => void;
+  onQuote: (id: number) => void;
+}
+
+function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpenMedia, onQuote }: Props) {
+  const me = useStore((s) => s.me);
+  const press = useLongPress((x, y) => onMenu(m, x, y));
+
+  if (m.kind === "service") return <div className="service">{m.text}</div>;
+
+  const media = m.attachments.filter((a) => a.kind === "photo" || a.kind === "video");
+  const files = m.attachments.filter((a) => a.kind === "file");
+  const voices = m.attachments.filter((a) => a.kind === "voice");
+  const sticker = m.kind === "sticker" ? String(m.extra?.sticker || "") : "";
+  const mediaOnly = media.length > 0 && !m.text && !files.length && !voices.length && !m.reply_to && !m.forward;
+  const deleted = m.kind === "deleted";
+
+  async function react(emoji: string) {
+    try {
+      useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${m.id}/react`, { emoji }));
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  async function pressButton(data: string) {
+    try {
+      await api.post(`/api/messages/${m.id}/button`, { data });
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  return (
+    <div className={`msg-row ${out ? "out" : ""} ${tail ? "tail" : ""}`} data-mid={m.id}>
+      {!out && showSender !== undefined && (
+        <div className="avatar-slot">
+          {tail && m.sender && showSender && <Avatar id={m.sender.id} name={m.sender.name} size={34}
+            emoji={m.sender.assistant ? useStore.getState().company?.assistants?.[String(m.sender.assistant_level || 1)]?.emoji : undefined} />}
+        </div>
+      )}
+      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${sticker ? "sticker" : ""} ${highlight ? "highlight" : ""}`} {...press}>
+        {showSender && !out && m.sender && !sticker && !mediaOnly && (
+          <div className="sender" style={{ color: colorFor(m.sender.id) }}>
+            {m.sender.name}
+            {m.sender.tags?.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}> · {m.sender.tags[0]}</span> : null}
+          </div>
+        )}
+        {m.forward && !deleted && <div className="fwd">Переслано от {m.forward.from}{m.forward.chat ? ` · ${m.forward.chat}` : ""}</div>}
+        {m.reply_to && !deleted && (
+          <div className="quote" onClick={() => onQuote(m.reply_to!.id)}>
+            <b>{m.reply_to.sender}</b>
+            <span>{m.reply_to.text || "Сообщение"}</span>
+          </div>
+        )}
+        {deleted ? (
+          <span className="text muted"><i>Сообщение удалено</i></span>
+        ) : (
+          <>
+            {media.length > 0 && <Photos items={media} onOpen={(a) => onOpenMedia(a, media)} />}
+            {sticker && <img className="sticker-img" src={`/stickers/${sticker}.svg`} alt="стикер" />}
+            {voices.map((a) => <Voice key={a.id} a={a} seed={a.id} />)}
+            {files.map((a) => <FileCard key={a.id} a={a} />)}
+            {m.kind === "poll" && m.poll && <PollView m={m} />}
+            {m.kind !== "poll" && m.text && <span className="text">{linkify(m.text)}</span>}
+          </>
+        )}
+        {mediaOnly || sticker ? <Stamp m={m} out={out} read={read} overlay /> : <Stamp m={m} out={out} read={read} />}
+        {m.reactions.length > 0 && (
+          <div className="reactions" style={{ clear: "both" }}>
+            {m.reactions.map((r) => (
+              <button key={r.emoji} className={`reaction ${me && r.user_ids.includes(me.id) ? "mine" : ""}`} onClick={() => react(r.emoji)}>
+                {r.emoji} {r.count}
+              </button>
+            ))}
+          </div>
+        )}
+        {m.buttons && !deleted && (
+          <div className="inline-buttons" style={{ clear: "both" }}>
+            {m.buttons.map((row, i) => (
+              <div className="ib-row" key={i}>
+                {row.map((b, j) => b.url
+                  ? <a key={j} href={b.url} target="_blank" rel="noreferrer noopener">{b.text}</a>
+                  : <button key={j} onClick={() => b.data && pressButton(b.data)}>{b.text}</button>)}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default memo(MessageItem);

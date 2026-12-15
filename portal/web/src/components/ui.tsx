@@ -1,0 +1,125 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { create } from "zustand";
+
+import { colorFor, initials } from "../util";
+
+export function Avatar({ id, name, size = 48, online, emoji }: {
+  id: number | string; name: string; size?: number; online?: boolean; emoji?: string;
+}) {
+  return (
+    <div className="avatar" style={{ width: size, height: size, background: colorFor(id), fontSize: size * (emoji ? 0.5 : 0.38) }}>
+      {emoji || initials(name)}
+      {online && <span className="online" />}
+    </div>
+  );
+}
+
+export function Modal({ title, children, actions, onClose }: {
+  title?: string; children: ReactNode; actions?: ReactNode; onClose: () => void;
+}) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog">
+        {title && <h3>{title}</h3>}
+        <div className="content">{children}</div>
+        {actions && <div className="actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Контекстное меню у точки (x, y), не вылезает за край экрана. */
+export function Menu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+    });
+  }, [x, y]);
+  return (
+    <>
+      <div className="overlay clear" onMouseDown={onClose} onTouchStart={onClose} />
+      <div className="menu" ref={ref} style={pos}>{children}</div>
+    </>
+  );
+}
+
+export function MenuItem({ icon, children, onClick, danger }: {
+  icon?: ReactNode; children: ReactNode; onClick: () => void; danger?: boolean;
+}) {
+  return (
+    <button className={`item ${danger ? "danger" : ""}`} onClick={onClick}>
+      {icon}
+      <span>{children}</span>
+    </button>
+  );
+}
+
+export function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return <button className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on} />;
+}
+
+const useToast = create<{ text: string | null; show(t: string): void }>((set) => {
+  let timer: number | undefined;
+  return {
+    text: null,
+    show(text) {
+      window.clearTimeout(timer);
+      set({ text });
+      timer = window.setTimeout(() => set({ text: null }), 2600);
+    },
+  };
+});
+
+export const toast = (text: string) => useToast.getState().show(text);
+
+export function Toasts() {
+  const text = useToast((s) => s.text);
+  return text ? <div className="toast">{text}</div> : null;
+}
+
+export function Spinner() {
+  return <div className="spinner" />;
+}
+
+/** Длинное нажатие (телефон) и правый клик (компьютер) открывают меню. */
+export function useLongPress(onOpen: (x: number, y: number) => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      onOpen(e.clientX, e.clientY);
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0];
+      start.current = { x: t.clientX, y: t.clientY };
+      timer.current = window.setTimeout(() => {
+        if (start.current) {
+          navigator.vibrate?.(20);
+          onOpen(start.current.x, start.current.y);
+        }
+      }, 450);
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const t = e.touches[0];
+      if (start.current && Math.hypot(t.clientX - start.current.x, t.clientY - start.current.y) > 10) {
+        window.clearTimeout(timer.current);
+        start.current = null;
+      }
+    },
+    onTouchEnd: () => {
+      window.clearTimeout(timer.current);
+      start.current = null;
+    },
+  };
+}

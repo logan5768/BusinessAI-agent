@@ -42,6 +42,7 @@ def norm(value: str) -> str:
 
 async def new_device(session: AsyncSession, user: User, request: Request, response: Response) -> Device:
     token = new_token()
+    user.last_seen_at = now()
     device = Device(user_id=user.id, token_hash=hash_token(token),
                     user_agent=user_agent(request), ip=client_ip(request))
     session.add(device)
@@ -73,6 +74,7 @@ async def company_info() -> dict:
     return {
         "name": company.name,
         "departments": list(company.departments),
+        "special_tags": list(company.special_tags),
         "assistants": {lvl: {"name": a.name, "emoji": a.emoji} for lvl, a in company.assistants.items()},
     }
 

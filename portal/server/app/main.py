@@ -1,8 +1,9 @@
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import chats, db, push  # noqa: F401 — push регистрирует обработчик сообщений
@@ -13,6 +14,11 @@ from .routers import features, notify
 from .settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+# Типы файлов веб-интерфейса задаём явно: системные таблицы бывают неверными (.js как text/plain).
+for _ext, _type in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"),
+                    (".svg", "image/svg+xml"), (".webmanifest", "application/manifest+json")):
+    mimetypes.add_type(_type, _ext)
 
 
 async def startup() -> None:
@@ -38,6 +44,17 @@ app.include_router(notify.router)
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def manifest() -> JSONResponse:
+    """Манифест PWA с названием компании — портал ставится на телефон и компьютер как приложение."""
+    return JSONResponse({
+        "name": company.name, "short_name": company.name[:12], "start_url": "/", "scope": "/",
+        "display": "standalone", "background_color": "#ffffff", "theme_color": "#3390ec", "lang": "ru",
+        "icons": [{"src": f"/icons/icon-{s}.png", "sizes": f"{s}x{s}", "type": "image/png", "purpose": "any maskable"}
+                  for s in (192, 512)],
+    }, media_type="application/manifest+json")
 
 
 # Веб-интерфейс (PWA): статика + index.html для всех путей приложения (/join/..., /chat/...).
