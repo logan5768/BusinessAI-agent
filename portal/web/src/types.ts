@@ -82,6 +82,7 @@ export interface CalEvent {
   notes: string;
   tags: string[];
   author: string | null;
+  mine: boolean;
   can_edit: boolean;
 }
 

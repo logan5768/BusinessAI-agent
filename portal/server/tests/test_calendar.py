@@ -17,20 +17,24 @@ async def test_events_by_tags(owner, make_client):
                          json={"title": "Инвентаризация", "starts_at": iso(2), "tags": ["Склад", "нет такого"]})
     inv = r.json()
     assert inv["tags"] == ["Склад"]
-    titles = lambda c: [e["title"] for e in c]   # noqa: E731
-    assert titles((await a.get(f"/api/chats/{g['id']}/events")).json()) == ["Собрание", "Инвентаризация"]
-    assert titles((await b.get(f"/api/chats/{g['id']}/events")).json()) == ["Собрание"]   # не его отдел
+    # все видят все события; свои (для всех и своего тега) — mine
+    mine = lambda c: [(e["title"], e["mine"]) for e in c]   # noqa: E731
+    assert mine((await a.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", True), ("Инвентаризация", True)]
+    assert mine((await b.get(f"/api/chats/{g['id']}/events")).json()) == [("Собрание", True), ("Инвентаризация", False)]
     assert (await a.get(f"/api/chats/{g['id']}")).json()["next_event"]["title"] == "Собрание"
 
-    mine = (await b.post(f"/api/chats/{g['id']}/events", json={"title": "Клиент", "starts_at": iso(3),
-                                                               "tags": ["Продажи"]})).json()
-    assert mine["can_edit"]
-    assert (await a.patch(f"/api/events/{mine['id']}", json={"title": "x"})).status_code == 404   # не видит
-    assert (await b.patch(f"/api/events/{inv['id']}", json={"title": "x"})).status_code == 404
-    assert (await a.patch(f"/api/events/{inv['id']}", json={"title": "x"})).status_code == 403   # не автор
-    r = await b.patch(f"/api/events/{mine['id']}", json={"place": "Переговорная", "ends_at": iso(2)})
+    # сотрудник отмечает события только своим тегом
+    assert (await b.post(f"/api/chats/{g['id']}/events", json={"title": "Всем", "starts_at": iso(3)})).status_code == 403
+    assert (await b.post(f"/api/chats/{g['id']}/events", json={"title": "Чужое", "starts_at": iso(3),
+                                                               "tags": ["Склад"]})).status_code == 403
+    own = (await b.post(f"/api/chats/{g['id']}/events", json={"title": "Клиент", "starts_at": iso(3),
+                                                              "tags": ["Продажи"]})).json()
+    assert own["can_edit"] and own["mine"]
+    assert (await b.patch(f"/api/events/{own['id']}", json={"tags": ["Склад"]})).status_code == 403
+    assert (await a.patch(f"/api/events/{own['id']}", json={"title": "x"})).status_code == 403   # не автор
+    r = await b.patch(f"/api/events/{own['id']}", json={"place": "Переговорная", "ends_at": iso(2)})
     assert r.status_code == 422                                   # окончание раньше начала
-    assert (await owner.delete(f"/api/events/{mine['id']}")).status_code == 200   # администратор может
+    assert (await owner.delete(f"/api/events/{own['id']}")).status_code == 200   # администратор может
 
 
 async def test_level2_calendar_hidden(owner, make_client):
@@ -70,9 +74,9 @@ async def test_assistant_sees_calendar_as_requester(owner, make_client):
     await owner.post(f"/api/chats/{g['id']}/events", json={"title": "Складу", "starts_at": iso(2), "tags": ["Склад"]})
     kot = make_client()
     kot.headers["Authorization"] = "Bearer kot1-secret"
-    seen = lambda r: [e["title"] for e in r.json()]   # noqa: E731
-    assert seen(await kot.get("/api/worker/events", params={"user_id": ma["id"]})) == ["Всем", "Складу"]
-    assert seen(await kot.get("/api/worker/events", params={"user_id": mb["id"]})) == ["Всем"]
+    seen = lambda r: [(e["title"], e["mine"]) for e in r.json()]   # noqa: E731
+    assert seen(await kot.get("/api/worker/events", params={"user_id": ma["id"]})) == [("Всем", True), ("Складу", True)]
+    assert seen(await kot.get("/api/worker/events", params={"user_id": mb["id"]})) == [("Всем", True), ("Складу", False)]
 
 
 async def test_local_time_is_stored_as_utc(owner, make_client):

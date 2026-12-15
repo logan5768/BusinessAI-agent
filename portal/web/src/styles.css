@@ -391,20 +391,19 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .cal-grid button:hover { background: var(--bg-hover); }
 .cal-grid button.other { color: var(--text2); opacity: 0.5; }
 .cal-grid button.today { color: var(--accent); font-weight: 700; }
-.cal-grid button.sel { background: var(--accent); color: #fff; }
-.cal-grid .dots { position: absolute; bottom: 4px; display: flex; gap: 2px; }
-.cal-grid .dots em { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.cal-grid .dots em.tagged { background: #fb8c00; }
-.cal-grid button.sel .dots em { background: #fff; }
-.ev-row { display: flex; gap: 12px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.cal-grid button.sel { box-shadow: inset 0 0 0 2px var(--text); }
+.cal-grid button.busy { font-weight: 600; }
+.cal-grid button.busy.solid { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+.cal-grid button.busy:hover { filter: brightness(1.05); }
+.ev-row { display: flex; gap: 12px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border); border-left: 4px solid var(--c); }
+.ev-row.other { border-left-color: color-mix(in srgb, var(--c) 35%, transparent); }
+.ev-row.other .ev-body b { opacity: 0.75; }
 .ev-row:last-child { border-bottom: 0; }
 .ev-row:hover { background: var(--bg-hover); }
 .ev-time { width: 92px; flex-shrink: 0; color: var(--accent); font-weight: 600; font-size: 14px; padding-top: 1px; }
 .ev-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ev-body small { color: var(--text2); font-size: 13px; }
 .ev-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
-.ev-tags i { font-style: normal; font-size: 12px; background: color-mix(in srgb, #fb8c00 15%, var(--bg)); color: #c66a00; border-radius: 6px; padding: 1px 6px; }
-.ev-tags i.all { background: var(--accent-soft); color: var(--accent); }
 .ev-empty { padding: 16px; color: var(--text2); text-align: center; }
 .ev-when { display: flex; gap: 6px; flex-wrap: wrap; }
 .ev-when .input { flex: 1; min-width: 110px; }
@@ -434,3 +433,4 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .tag-colors button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; opacity: 0.45; }
 .tag-colors button.on { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text2); }
 .tag-colors button:disabled { cursor: default; }
+.ev-tags i { font-style: normal; font-size: 12px; border-radius: 9px; padding: 0 7px; color: color-mix(in srgb, var(--c) 78%, #000); background: color-mix(in srgb, var(--c) 16%, var(--bg)); }

@@ -332,8 +332,8 @@ async def new_group(form: GroupForm, w: Worker = Depends(worker), session: Async
 @router.get("/events")
 async def worker_events(user_id: int, days: int = 60, w: Worker = Depends(worker),
                         session: AsyncSession = Depends(get_session)) -> list[dict]:
-    """Календарь глазами сотрудника, который спрашивает: группы его уровня (и уровня помощника),
-    события для всех и для его тегов. Ближайшие days дней и неделя назад."""
+    """Календарь глазами сотрудника, который спрашивает: группы его уровня (и уровня помощника);
+    mine — события для всех и для его тегов. Ближайшие days дней и неделя назад."""
     from datetime import timedelta
 
     from .. import calendar as K
@@ -344,7 +344,7 @@ async def worker_events(user_id: int, days: int = 60, w: Worker = Depends(worker
     groups = select(Chat).where(Chat.kind == "group", Chat.level <= min(w.level, who.level))
     for chat in (await session.scalars(groups)).all():
         for e in await K.events(session, who, chat, now() - timedelta(days=7), now() + timedelta(days=max(1, min(days, 400)))):
-            out.append({**K.payload(e), "group": chat.title})
+            out.append({**K.payload(e, who), "group": chat.title})
     return sorted(out, key=lambda e: e["starts_at"])
 
 

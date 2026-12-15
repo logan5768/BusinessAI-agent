@@ -469,12 +469,12 @@ async def seed_demo(session: AsyncSession) -> bool:
     await w.event(main, igor, "Профилактика станка №2", 0, 8, hours=4, tags=["Производство"])
     await w.event(main, igor, "Планёрка производства", 1, 8, minute=30, hours=0.5, tags=["Производство"])
     await w.event(main, dima, "Инвентаризация склада", 4, None, tags=["Склад"], notes="Остатки до 12:00")
-    await w.event(main, maria, "Приезд клиента: образцы полок", 3, 11, tags=["Продажи", "Производство"], place="Цех")
-    await w.event(main, elena, "Сдать отчёты по командировкам", 6, None, notes="Все сотрудники, кто был в поездках")
+    await w.event(main, maria, "Приезд клиента: образцы полок", 3, 11, tags=["Продажи"], place="Цех")
+    await w.event(main, anna, "Сдать отчёты по командировкам", 6, None, notes="Все сотрудники, кто был в поездках")
     if second is not None:
         await w.event(second, anna, "Совещание руководства", 1, 10, place="Кабинет директора")
         await w.event(second, elena, "Срок оплаты счёта № 418", 2, None, tags=["Документы"])
-        await w.event(second, elena, "Сводка расходов за год", 12, None, tags=["Руководитель", "Документы"])
+        await w.event(second, anna, "Сводка расходов за год", 12, None, tags=["Руководитель", "Документы"])
 
     main_pinned = t["Оповещения"]
     main_pinned.pinned_at = now()

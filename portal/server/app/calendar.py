@@ -1,5 +1,6 @@
-"""Календарь группы: события для всех или для сотрудников с нужными тегами (отдел или особый тег).
-Видят участники группы: событие с тегами — только эти сотрудники, его автор и администраторы."""
+"""Календарь группы: события для всех или для тегов (отдел, особый тег). Все участники группы видят
+все события; свои (своего тега или для всех) календарь закрашивает сплошным цветом, чужих тегов —
+полупрозрачным. Сотрудник отмечает события своими тегами; для всех и любыми тегами — администратор."""
 
 from datetime import datetime, timedelta
 
@@ -17,10 +18,23 @@ def user_tags(user: User) -> set[str]:
 
 
 def visible(user: User, ev: Event) -> bool:
-    """Сотрудник видит событие. Для ИИ помощника (user.assistant_level) — все события доступных групп."""
-    if not ev.tags or user.assistant_level is not None or user.is_admin or ev.created_by == user.id:
-        return True
-    return bool(user_tags(user) & set(ev.tags))
+    """Событие видят все участники группы (доступ к группе проверяется отдельно)."""
+    return True
+
+
+def mine(user: User, ev: Event) -> bool:
+    """Событие сотрудника: для всех или для его тега."""
+    return not ev.tags or bool(user_tags(user) & set(ev.tags))
+
+
+def check_tags(user: User, tags: list[str]) -> None:
+    """Сотрудник отмечает события только своими тегами; для всех и чужими тегами — администратор."""
+    if user.is_admin:
+        return
+    if not tags:
+        raise HTTPException(403, "Событие для всех ставит администратор — выберите свой тег")
+    if set(tags) - user_tags(user):
+        raise HTTPException(403, "Отмечать события можно только своими тегами")
 
 
 def can_edit(user: User, ev: Event) -> bool:
@@ -32,7 +46,7 @@ def payload(ev: Event, user: User | None = None, authors: dict | None = None) ->
     return {"id": ev.id, "chat_id": ev.chat_id, "title": ev.title, "starts_at": ev.starts_at, "ends_at": ev.ends_at,
             "all_day": ev.all_day, "place": ev.place, "notes": ev.notes, "tags": ev.tags,
             "author": author.full_name if author else None,
-            "can_edit": bool(user and can_edit(user, ev))}
+            "mine": bool(user and mine(user, ev)), "can_edit": bool(user and can_edit(user, ev))}
 
 
 async def events(session: AsyncSession, user: User, chat: Chat, start: datetime | None = None,
@@ -85,6 +99,8 @@ async def create(session: AsyncSession, user: User | None, chat: Chat, **fields)
     data = clean(fields)
     if "title" not in data or not data.get("starts_at"):
         raise HTTPException(422, "Нужны название и время события")
+    if user is not None:
+        check_tags(user, data.get("tags", []))
     ev = Event(chat_id=chat.id, created_by=user.id if user else None, **data)
     session.add(ev)
     await session.commit()

@@ -63,7 +63,10 @@ async def _own(session: AsyncSession, user: User, event_id: int) -> Event:
 @router.patch("/events/{event_id}")
 async def update_event(event_id: int, form: EventForm, user: User = Depends(current_user),
                        session: AsyncSession = Depends(get_session)) -> dict:
-    ev = await K.update(session, await _own(session, user, event_id), **form.model_dump(exclude_unset=True))
+    fields = form.model_dump(exclude_unset=True)
+    if fields.get("tags") is not None:
+        K.check_tags(user, fields["tags"])
+    ev = await K.update(session, await _own(session, user, event_id), **fields)
     return K.payload(ev, user, await _authors(session, [ev]))
 
 
