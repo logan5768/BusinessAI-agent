@@ -535,3 +535,11 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 /* подтверждение — поверх меню и других окон */
 .overlay:has(.ask-text) { z-index: 70; }
 .ask-text { margin: 8px 0 0; line-height: 1.4; }
+/* Календарь: сегодня есть событие своего отдела — иконка покачивается, «!» цвета отдела */
+.cal-row .topic-icon { position: relative; overflow: visible; }
+.cal-today .cal-emoji { display: grid; animation: cal-wob 3.2s ease-in-out infinite; transform-origin: 50% 15%; }
+@keyframes cal-wob { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(-12deg); } 80% { transform: rotate(10deg); }
+  85% { transform: rotate(-7deg); } 90% { transform: rotate(4deg); } }
+.cal-bang { position: absolute; top: 1px; right: -4px; width: 18px; height: 18px; border-radius: 50%; background: var(--c, var(--danger));
+  color: #fff; font-style: normal; font-weight: 800; font-size: 12px; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+@media (prefers-reduced-motion: reduce) { .cal-today .cal-emoji { animation: none; } }

@@ -78,6 +78,7 @@ export interface ChatDetail extends ChatSummary {
   topics: Topic[];
   members: number;
   next_event?: CalEvent | null;
+  mine_events?: CalEvent[];      // события своего отдела ±сутки — отметка «сегодня»
 }
 
 export interface CalEvent {

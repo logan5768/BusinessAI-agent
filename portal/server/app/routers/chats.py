@@ -105,6 +105,7 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
         from .. import calendar as K
         ev = await K.next_event(session, user, chat)
         out["next_event"] = K.payload(ev, user) if ev else None
+        out["mine_events"] = [K.payload(e, user) for e in await K.mine_around(session, user, chat)]
     return out
 
 

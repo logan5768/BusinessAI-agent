@@ -65,6 +65,12 @@ async def next_event(session: AsyncSession, user: User, chat: Chat) -> Event | N
     return found[0] if found else None
 
 
+async def mine_around(session: AsyncSession, user: User, chat: Chat) -> list[Event]:
+    """События своего отдела ±сутки: клиент по своему часовому поясу решает, есть ли что-то сегодня."""
+    found = await events(session, user, chat, start=now() - timedelta(hours=36), end=now() + timedelta(hours=36))
+    return [e for e in found if mine(user, e)]
+
+
 def clean(fields: dict) -> dict:
     out = {}
     if "title" in fields and fields["title"] is not None:

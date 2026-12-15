@@ -14,7 +14,7 @@ import { Emoji, Emojify } from "../emoji";
 import EmojiPicker from "./EmojiPicker";
 import Calendar, { eventWhen } from "./Calendar";
 import { GroupEditor, TopicEditor } from "./editors";
-import { UserTags } from "./Tags";
+import { UserTags, useTagColor } from "./Tags";
 import MessageItem from "./MessageItem";
 import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, ask, toast, useLongPress } from "./ui";
 
@@ -62,6 +62,11 @@ function TopicRow({ chat, t, onMenu }: { chat: ChatDetail; t: Topic; onMenu: (t:
 }
 
 function TopicList({ chat }: { chat: ChatDetail }) {
+  const myDept = useStore((s) => s.me?.department);
+  const tagColor = useTagColor();
+  const today = new Date().toDateString();
+  const todayMine = (chat.mine_events || []).find((e) => new Date(e.starts_at).toDateString() === today);
+  const shown = todayMine || chat.next_event;
   const nav = useNavigate();
   const [menu, setMenu] = useState<{ t: Topic; x: number; y: number } | null>(null);
   const [editTopic, setEditTopic] = useState<Topic | Record<string, never> | null>(null);
@@ -98,11 +103,15 @@ function TopicList({ chat }: { chat: ChatDetail }) {
         <div className="page-inner">
           <div className="card-box">
             <div className="row cal-row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?calendar=1`)}>
-              <div className="topic-icon" style={{ width: 44, height: 44 }}><Emoji e="📅" size={32} /></div>
+              <div className={`topic-icon ${todayMine ? "cal-today" : ""}`} style={{ width: 44, height: 44, "--c": tagColor(myDept || "") } as React.CSSProperties}
+                title={todayMine ? "Сегодня есть событие вашего отдела" : undefined}>
+                <span className="cal-emoji"><Emoji e="📅" size={32} /></span>
+                {todayMine && <i className="cal-bang">!</i>}
+              </div>
               <div className="body">
                 <div className="line"><span className="name">Календарь</span></div>
                 <div className="line"><span className="sub">
-                  {chat.next_event ? <><b className="sub-sender">{eventWhen(chat.next_event)}: </b><Emojify text={chat.next_event.title} /></> : "Ближайших событий нет"}
+                  {shown ? <><b className="sub-sender" style={todayMine ? { color: tagColor(myDept || "") } : undefined}>{eventWhen(shown)}: </b><Emojify text={shown.title} /></> : "Ближайших событий нет"}
                 </span></div>
               </div>
             </div>
