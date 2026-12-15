@@ -5,7 +5,7 @@ FROM python:3.11-slim
 ARG AGENT_CLI_INSTALL=""
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git \
+ && apt-get install -y --no-install-recommends ca-certificates curl git tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 1000 app
 

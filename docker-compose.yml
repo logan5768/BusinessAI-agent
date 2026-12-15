@@ -1,5 +1,7 @@
 # Запуск: docker compose up -d --build
 # Логи:   docker compose logs -f bot
+name: corporate-portal
+
 services:
   bot:
     build:
