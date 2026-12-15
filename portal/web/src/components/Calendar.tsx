@@ -34,9 +34,9 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
 }) {
   const company = useStore((s) => s.company);
   const me = useStore((s) => s.me)!;
-  const admin = me.role !== "member";
+  const admin = me.admin;
   const own = [me.department, ...me.tags].filter(Boolean) as string[];
-  const tags = admin ? [...(company?.departments || []), ...(company?.special_tags || [])] : own;
+  const tags = admin ? (company?.departments || []) : own;
   const start = ev ? new Date(ev.starts_at) : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10, 0);
   const [title, setTitle] = useState(ev?.title || "");
   const [date, setDate] = useState(`${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`);

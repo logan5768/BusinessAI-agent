@@ -145,16 +145,24 @@ async def test_personal_qr_and_block(owner, make_client):
     assert (await new_phone.get("/api/me")).status_code == 401
 
 
-async def test_special_tags_need_level2(owner, make_client):
+async def test_one_tag_with_rights(owner, make_client):
     emp = make_client()
     me = await register(emp, await group_qr(owner), "Иван", "Петров", "Склад")
-    # особый тег — только второму уровню (QR второго уровня или уровень от владельца)
-    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"]})).status_code == 422
-    assert (await emp.patch("/api/me", json={"tags": ["Руководитель"]})).status_code == 403
-    r = await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"], "level": 2})
-    assert r.status_code == 200 and r.json()["level"] == 2
-    # сотрудник сам выбирает отдел, а со вторым уровнем — и особые теги
-    r = await emp.patch("/api/me", json={"department": "Продажи", "tags": ["Документы"]})
-    assert r.status_code == 200 and r.json()["department"] == "Продажи" and r.json()["tags"] == ["Документы"]
+    # тег второго уровня — только второму уровню (QR второго уровня или уровень от владельца)
+    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"department": "Руководитель"})).status_code == 422
+    assert (await emp.patch("/api/me", json={"department": "Руководитель"})).status_code == 403
+    r = await owner.patch(f"/api/admin/users/{me['id']}", json={"department": "Руководитель", "level": 2})
+    assert r.status_code == 200 and r.json()["level"] == 2 and r.json()["department"] == "Руководитель"
+    # тег один: выбор нового заменяет прежний
+    r = await emp.patch("/api/me", json={"department": "Документы"})
+    assert r.status_code == 200 and r.json()["department"] == "Документы" and r.json()["tags"] == []
     assert (await emp.patch("/api/me", json={"department": "Нет такого"})).status_code == 422
-    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Несуществующий тег"]})).status_code == 422
+    # тег с правом редактировать портал: создаёт владелец, сам взять сотрудник не может, выдаёт владелец
+    assert (await owner.post("/api/admin/tags", json={"name": "Мастер", "admin": True})).status_code == 200
+    assert not (await emp.get("/api/me")).json()["admin"]
+    assert (await emp.patch("/api/me", json={"department": "Мастер"})).status_code == 403
+    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"department": "Мастер"})).status_code == 200
+    assert (await emp.get("/api/me")).json()["admin"]
+    assert (await emp.get("/api/admin/users")).status_code == 200            # тег дал право редактировать портал
+    assert (await emp.post("/api/admin/tags", json={"name": "Кадры", "admin": True})).status_code == 403
+    assert (await emp.post("/api/admin/tags", json={"name": "Кадры"})).status_code == 200

@@ -1,8 +1,10 @@
 """Теги сотрудников (хранятся в базе, в памяти — копия для быстрых проверок).
 
-Правила: топик с шариком — отдел; его тег называется так же, как топик, и цвет у них один.
-Тег может существовать без топика, топик отдела без тега — нет. Обычные теги (отделы) создают
-администраторы, сотрудник выбирает свой отдел сам. Особые теги создаёт и выдаёт только владелец.
+Правила: у сотрудника один тег (User.department), теги не складываются. Топик с шариком — отдел;
+его тег называется так же, как топик, и цвет у них один. Тег может существовать без топика,
+топик отдела без тега — нет. У тега свои права: второй уровень доступа (special — взять тег можно
+только войдя по QR второго уровня) и редактирование портала (admin). Теги создают администраторы,
+теги с правами — только владелец. Сотрудник выбирает себе тег сам из доступных ему.
 При первом запуске теги берутся из настроек компании (departments, special_tags)."""
 
 from fastapi import HTTPException
@@ -25,7 +27,13 @@ def all_tags() -> list[dict]:
 
 
 def departments() -> list[str]:
-    return [t["name"] for t in _cache if not t["special"]]
+    """Все теги: любой может стать тегом сотрудника и отдела."""
+    return [t["name"] for t in _cache]
+
+
+def public() -> list[str]:
+    """Теги без особых прав — их можно выбрать при входе по общему QR."""
+    return [t["name"] for t in _cache if not t["special"] and not t["admin"]]
 
 
 def special() -> list[str]:
@@ -40,15 +48,36 @@ def is_department(name: str | None) -> bool:
     return bool(name) and name in departments()
 
 
+def info(name: str | None) -> dict | None:
+    return next((t for t in _cache if t["name"] == name), None)
+
+
+def grants_admin(name: str | None) -> bool:
+    t = info(name)
+    return bool(t and t["admin"])
+
+
+def check_take(name: str | None, level: int, role: str) -> None:
+    """Можно ли сотруднику (уровень доступа, роль) носить этот тег."""
+    t = info(name)
+    if t is None:
+        raise HTTPException(422, "Нет такого тега")
+    if t["special"] and level < 2:
+        raise HTTPException(403, "Тег второго уровня — только по QR второго уровня")
+    if t["admin"] and role not in ("owner", "admin"):
+        raise HTTPException(403, "Тег с правом редактировать портал выдаёт владелец")
+
+
 def department_color(title: str) -> int | None:
-    """Цвет шарика топика: если есть тег отдела с таким же названием."""
+    """Цвет шарика топика: если есть тег с таким же названием."""
     key = _norm(title)
-    return next((t["color"] for t in _cache if not t["special"] and _norm(t["name"]) == key), None)
+    return next((t["color"] for t in _cache if _norm(t["name"]) == key), None)
 
 
 async def refresh(session: AsyncSession) -> None:
     rows = (await session.scalars(select(Tag).order_by(Tag.special, Tag.position, Tag.created_at))).all()
-    _cache[:] = [{"name": t.name, "color": t.color, "special": t.special} for t in rows]
+    _cache[:] = [{"name": t.name, "color": t.color, "special": bool(t.special), "level": 2 if t.special else 1,
+                  "admin": bool(t.admin)} for t in rows]
 
 
 async def load(session: AsyncSession) -> None:
@@ -69,6 +98,11 @@ async def load(session: AsyncSession) -> None:
         if rename:
             await _rename_everywhere(session, rename)
         await session.commit()
+    # раньше теги складывались: оставить один — особый (он важнее), иначе отдел
+    for u in (await session.scalars(select(User).where(User.assistant_level.is_(None)))).all():
+        if u.tags:
+            u.department, u.tags = u.tags[0], []
+    await session.commit()
     await refresh(session)
 
 
@@ -95,7 +129,7 @@ async def _rename_everywhere(session: AsyncSession, rename: dict[str, str | None
 
 
 def _clean(name: str) -> str:
-    name = " ".join((name or "").split())[:60]
+    name = " ".join((name or "").split())[:32]
     if not name:
         raise HTTPException(422, "Нужно название тега")
     return name
@@ -106,36 +140,41 @@ async def _free_color(session: AsyncSession) -> int:
     return min(range(PALETTE), key=lambda c: (used.count(c), c))
 
 
-async def create(session: AsyncSession, name: str, special_: bool = False) -> Tag:
+async def create(session: AsyncSession, name: str, special_: bool = False, admin: bool = False) -> Tag:
     name = _clean(name)
     if any(_norm(n) == _norm(name) for n in names()):
         raise HTTPException(409, "Такой тег уже есть")
     pos = (await session.scalar(select(func.max(Tag.position)).where(Tag.special.is_(special_)))) or 0
-    tag = Tag(name=name, color=await _free_color(session), special=special_, position=pos + 1)
+    tag = Tag(name=name, color=await _free_color(session), special=special_, admin=admin, position=pos + 1)
     session.add(tag)
     await session.commit()
     await refresh(session)
     return tag
 
 
-async def update(session: AsyncSession, old: str, name: str | None = None, color: int | None = None) -> Tag:
+async def update(session: AsyncSession, old: str, name: str | None = None, color: int | None = None,
+                 special_: bool | None = None, admin: bool | None = None) -> Tag:
     tag = await session.get(Tag, old)
     if tag is None:
         raise HTTPException(404, "Нет такого тега")
     if color is not None:
         tag.color = int(color) % PALETTE
+    if special_ is not None:
+        tag.special = special_
+    if admin is not None:
+        tag.admin = admin
     if name is not None and _clean(name) != old:
         new = _clean(name)
         if any(_norm(n) == _norm(new) for n in names() if n != old):
             raise HTTPException(409, "Такой тег уже есть")
         # топик отдела переименовывается вместе с тегом
-        if not tag.special:
-            for t in (await session.scalars(select(Topic))).all():
-                if _norm(t.title) == _norm(old):
-                    t.title = new
+        for t in (await session.scalars(select(Topic))).all():
+            if _norm(t.title) == _norm(old):
+                t.title = new
         await session.delete(tag)
         await session.flush()
-        session.add(Tag(name=new, color=tag.color, special=tag.special, position=tag.position, created_at=tag.created_at))
+        session.add(Tag(name=new, color=tag.color, special=tag.special, admin=tag.admin, position=tag.position,
+                        created_at=tag.created_at))
         await _rename_everywhere(session, {old: new})
     await session.commit()
     await refresh(session)

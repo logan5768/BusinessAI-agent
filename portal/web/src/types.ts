@@ -7,7 +7,16 @@ export interface Me {
   tags: string[];
   level: number;
   role: "owner" | "admin" | "member";
+  admin: boolean;            // может редактировать портал (роль или тег с таким правом)
   device_id: number | null;
+}
+
+export interface Tag {
+  name: string;
+  color: number;
+  special: boolean;          // второй уровень доступа
+  level: number;
+  admin: boolean;            // даёт право редактировать портал
 }
 
 export interface Company {
@@ -16,7 +25,7 @@ export interface Company {
   special_tags: string[];
   assistants: Record<string, { name: string; emoji: string }>;
   links?: { name: string; url: string }[];
-  tags?: { name: string; color: number; special: boolean }[];
+  tags?: Tag[];
   demo?: boolean;
 }
 

@@ -166,7 +166,7 @@ export default function Sidebar() {
           <input placeholder="Поиск" value={q} onChange={(e) => setQ(e.target.value)} />
           {q && <button className="icon-btn" style={{ width: 28, height: 28 }} onClick={() => setQ("")}><Close width={16} /></button>}
         </div>
-        {me && me.role !== "member" && (
+        {me && me.admin && (
           <button className="icon-btn" onClick={() => nav("/admin")} title="Администрирование"><Shield /></button>
         )}
       </div>

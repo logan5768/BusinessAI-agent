@@ -14,7 +14,7 @@ from .models import Chat, Event, User, now
 
 
 def user_tags(user: User) -> set[str]:
-    return set(user.tags or []) | ({user.department} if user.department else set())
+    return {user.department} if user.department else set()
 
 
 def visible(user: User, ev: Event) -> bool:

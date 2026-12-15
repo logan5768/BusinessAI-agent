@@ -63,7 +63,7 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
   groupId: number; topic: TopicFields; onDone: () => void; onClose: () => void;
 }) {
   const company = useStore((s) => s.company);
-  const tags = [...(company?.special_tags || []), ...(company?.departments || [])];
+  const tags = (company?.departments || []);
   const [t, setT] = useState<TopicFields>({ write_tags: [], inbox_tags: [], assistant: false, loud: false, ...topic });
 
   async function save() {

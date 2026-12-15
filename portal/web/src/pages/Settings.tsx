@@ -5,7 +5,7 @@ import { api } from "../api";
 import { Back, Logout, Shield } from "../components/Icons";
 import { Avatar, Toggle, toast } from "../components/ui";
 import Companies from "../components/Companies";
-import { UserTags } from "../components/Tags";
+import { TagPicker, UserTags } from "../components/Tags";
 import { useStore } from "../store";
 import type { Device } from "../types";
 import { deviceName, lastSeen } from "../util";
@@ -83,7 +83,7 @@ export default function SettingsPage() {
     else loadDevices();
   }
 
-  async function saveMe(body: { department?: string; tags?: string[] }) {
+  async function saveMe(body: { department?: string }) {
     try {
       const m = await api.patch<typeof me>("/api/me", body);
       useStore.setState({ me: { ...me, ...m } });
@@ -117,25 +117,11 @@ export default function SettingsPage() {
           </div>
 
           <div className="card-box">
-            <h4>Мои теги</h4>
+            <h4>Мой тег</h4>
             <div className="kv">
-              <div className="body">Отдел<small>Ваш тег и рабочий топик отдела — с цветным шариком того же цвета</small></div>
-              <select className="input" style={{ width: "auto" }} value={me.department || ""} onChange={(e) => saveMe({ department: e.target.value })}>
-                {!me.department && <option value="">—</option>}
-                {(company?.departments || []).map((d) => <option key={d}>{d}</option>)}
-              </select>
+              <div className="body">Тег<small>Один тег: отдел или должность. Топик отдела — с цветным шариком того же цвета</small></div>
+              <TagPicker value={me.department} onPick={(name) => saveMe({ department: name })} />
             </div>
-            {me.level > 1 && (company?.special_tags || []).length > 0 && (
-              <div className="kv">
-                <div className="body">Особые теги<small>Доступны со вторым уровнем доступа</small></div>
-                <div className="chips">
-                  {company!.special_tags.map((t) => (
-                    <button key={t} className={`chip ${me.tags.includes(t) ? "on" : ""}`}
-                      onClick={() => saveMe({ tags: me.tags.includes(t) ? me.tags.filter((x) => x !== t) : [...me.tags, t] })}>{t}</button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="card-box">
@@ -173,7 +159,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="card-box">
-            {me.role !== "member" && (
+            {me.admin && (
               <div className="kv" style={{ cursor: "pointer" }} onClick={() => nav("/admin")}>
                 <Shield width={20} className="muted" /><div className="body">Администрирование</div>
               </div>

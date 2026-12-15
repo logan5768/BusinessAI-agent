@@ -65,7 +65,7 @@ def log_event(session: AsyncSession, event: str, request: Request, user: User | 
 def me_payload(user: User, device: Device | None = None) -> dict:
     return {
         "id": user.id, "first_name": user.first_name, "last_name": user.last_name, "full_name": user.full_name,
-        "department": user.department, "tags": user.tags, "level": user.level, "role": user.role,
+        "department": user.department, "tags": user.tags, "level": user.level, "role": user.role, "admin": user.is_admin,
         "device_id": device.id if device else None,
     }
 
@@ -97,7 +97,7 @@ async def join_info(token: str, session: AsyncSession = Depends(get_session),
                     device: Device | None = Depends(optional_device)) -> dict:
     inv = await _invite(session, token)
     info = {"kind": inv.kind, "level": inv.level, "company": company.name,
-            "departments": tags.departments(), "logged_in_as": device.user.full_name if device else None}
+            "departments": tags.departments() if inv.level >= 2 else tags.public(), "logged_in_as": device.user.full_name if device else None}
     if inv.kind == "personal":
         user = await session.get(User, inv.user_id)
         info["user_name"] = user.full_name if user else ""
@@ -138,10 +138,10 @@ async def join(token: str, form: JoinForm, request: Request, response: Response,
         first = clean_name(form.first_name, "имя")
         last = clean_name(form.last_name, "фамилию")
         dept = form.department
-        if inv.kind == "group" and (not dept or not tags.is_department(dept)):
-            raise HTTPException(422, "Выберите отдел из списка")
-        if inv.kind == "owner" and dept and not tags.is_department(dept):
-            raise HTTPException(422, "Выберите отдел из списка")
+        if inv.kind == "group" and not dept:
+            raise HTTPException(422, "Выберите тег из списка")
+        if dept:
+            tags.check_take(dept, inv.level, "owner" if inv.kind == "owner" else "member")
         user = User(first_name=first, last_name=last, department=dept or None, level=inv.level,
                     role="owner" if inv.kind == "owner" else "member", tags=[])
         session.add(user)
@@ -223,27 +223,19 @@ async def me(device: Device = Depends(current_device)) -> dict:
 
 
 class MePatch(BaseModel):
-    department: str | None = None
-    tags: list[str] | None = None    # особые теги: только второй уровень доступа
+    department: str | None = None    # свой тег — один
 
 
 @router.patch("/me")
 async def patch_me(form: MePatch, request: Request, device: Device = Depends(current_device),
                    session: AsyncSession = Depends(get_session)) -> dict:
-    """Сотрудник сам выбирает свой отдел (обычный тег) и — если вошёл по QR второго уровня — особые теги."""
+    """Сотрудник сам выбирает себе один тег из доступных: второго уровня — если вошёл по QR второго
+    уровня, с правом редактировать портал — только владелец и администраторы."""
     check_csrf(request)
     user = await session.get(User, device.user_id)
     if form.department is not None:
-        if not tags.is_department(form.department):
-            raise HTTPException(422, "Нет такого отдела")
-        user.department = form.department
-    if form.tags is not None:
-        if form.tags and user.level < 2:
-            raise HTTPException(403, "Особые теги — только по QR второго уровня")
-        bad = [t for t in form.tags if t not in tags.special()]
-        if bad:
-            raise HTTPException(422, f"Нет таких особых тегов: {', '.join(bad)}")
-        user.tags = list(dict.fromkeys(form.tags))
+        tags.check_take(form.department, user.level, user.role)
+        user.department, user.tags = form.department, []
     await session.commit()
     return me_payload(user, device)
 

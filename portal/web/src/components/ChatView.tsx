@@ -303,7 +303,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
     }
   };
 
-  const canPin = (chat.kind !== "group" || me.role !== "member") && !topic?.inbox && chat.kind !== "service";
+  const canPin = (chat.kind !== "group" || me.admin) && !topic?.inbox && chat.kind !== "service";
   const loadPins = useCallback(() => {
     api.get<Message[]>(`/api/chats/${chat.id}/pins${qs({ topic_id: topicId })}`).then(setPins).catch(() => setPins([]));
   }, [chat.id, topicId]);
@@ -508,7 +508,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
           {menu.m.sender?.id === me.id && ["text", "media"].includes(menu.m.kind) && (
             <MenuItem icon={<Edit />} onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}>Изменить</MenuItem>
           )}
-          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (me.role !== "member" && isGroup)) && (
+          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (me.admin && isGroup)) && (
             <MenuItem danger icon={<Trash />} onClick={() => {
               if (window.confirm("Удалить сообщение для всех?")) act(() => api.del(`/api/messages/${menu.m.id}`));
               else setMenu(null);

@@ -83,12 +83,19 @@ export function Menu({ x, y, onClose, children }: { x: number; y: number; onClos
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({
-      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
-    });
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      const r = el.getBoundingClientRect();
+      setPos({
+        left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+        top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+      });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);   // содержимое меню выросло (например, форма) — не уходить за край экрана
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [x, y]);
   return (
     <>

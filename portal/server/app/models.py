@@ -35,8 +35,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     first_name: Mapped[str] = mapped_column(String(40))
     last_name: Mapped[str] = mapped_column(String(40))
-    department: Mapped[str | None] = mapped_column(String(32))   # тег отдела
-    tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # особые теги (выдаёт владелец)
+    department: Mapped[str | None] = mapped_column(String(32))   # тег сотрудника — один
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # устарело: раньше теги складывались
     level: Mapped[int] = mapped_column(Integer, default=1)       # уровень доступа: 1 или 2
     role: Mapped[str] = mapped_column(String(16), default="member")  # owner | admin | member
     assistant_level: Mapped[int | None] = mapped_column(Integer)  # не None — это ИИ помощник
@@ -52,7 +52,9 @@ class User(Base):
 
     @property
     def is_admin(self) -> bool:
-        return self.role in ("owner", "admin")
+        """Редактировать портал: владелец, администратор или тег с правом редактирования."""
+        from .tags import grants_admin
+        return self.role in ("owner", "admin") or grants_admin(self.department)
 
 
 class Device(Base):
@@ -311,6 +313,7 @@ class Tag(Base):
 
     name: Mapped[str] = mapped_column(String(60), primary_key=True)
     color: Mapped[int] = mapped_column(Integer, default=0)       # номер цвета в общей палитре
-    special: Mapped[bool] = mapped_column(Boolean, default=False)
+    special: Mapped[bool] = mapped_column(Boolean, default=False)   # нужен второй уровень доступа
+    admin: Mapped[bool | None] = mapped_column(Boolean, default=False)  # даёт право редактировать портал
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

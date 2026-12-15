@@ -355,7 +355,7 @@ async def seed_demo(session: AsyncSession) -> bool:
     log.info("demo: seeding")
     users: dict[str, User] = {}
     for first, last, dept, tags, level, role, _ in PEOPLE:
-        u = User(first_name=first, last_name=last, department=dept, tags=tags, level=level, role=role)
+        u = User(first_name=first, last_name=last, department=(tags or [dept])[0], tags=[], level=level, role=role)
         session.add(u)
         await session.flush()
         await C.sync_user_groups(session, u)

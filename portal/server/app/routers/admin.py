@@ -126,8 +126,7 @@ async def list_users(admin: User = Depends(require_admin), session: AsyncSession
 
 
 class UserPatch(BaseModel):
-    department: str | None = None
-    tags: list[str] | None = None
+    department: str | None = None     # тег сотрудника — один
     level: int | None = Field(None, ge=1, le=2)
     role: str | None = Field(None, pattern="^(admin|member)$")
     blocked: bool | None = None
@@ -141,20 +140,16 @@ async def patch_user(user_id: int, form: UserPatch, request: Request, admin: Use
         raise HTTPException(404, "Нет такого сотрудника")
     if user.role == "owner" and admin.id != user.id:
         raise HTTPException(403, "Владельца меняет только он сам")
-    owner_only = form.tags is not None or form.level is not None or form.role is not None
+    t = tags.info(form.department) if form.department is not None else None
+    owner_only = form.level is not None or form.role is not None or (t and (t["special"] or t["admin"]))
     if owner_only and admin.role != "owner":
-        raise HTTPException(403, "Теги, уровень доступа и роли меняет только владелец")
+        raise HTTPException(403, "Теги с правами, уровень доступа и роли меняет только владелец")
     if form.department is not None:
-        if not tags.is_department(form.department):
-            raise HTTPException(422, "Нет такого отдела")
-        user.department = form.department
-    if form.tags is not None:
-        bad = [t for t in form.tags if t not in tags.special()]
-        if bad:
-            raise HTTPException(422, f"Нет таких особых тегов: {', '.join(bad)}")
-        if form.tags and max(user.level, form.level or 0) < 2:
-            raise HTTPException(422, "Особые теги — только у сотрудников второго уровня (вход по QR второго уровня)")
-        user.tags = list(dict.fromkeys(form.tags))
+        if t is None:
+            raise HTTPException(422, "Нет такого тега")
+        if t["special"] and max(user.level, form.level or 0) < 2:
+            raise HTTPException(422, "Тег второго уровня — только у сотрудников второго уровня (вход по QR второго уровня)")
+        user.department, user.tags = form.department, []
     if form.level is not None:
         user.level = form.level
     if form.role is not None and user.role != "owner":
@@ -284,19 +279,20 @@ async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(requ
 
 class TagForm(BaseModel):
     name: str | None = None
-    special: bool = False
+    special: bool | None = None      # второй уровень доступа
+    admin: bool | None = None        # право редактировать портал
     color: int | None = None
 
 
-def _tag_rights(admin: User, special: bool) -> None:
-    if special and admin.role != "owner":
-        raise HTTPException(403, "Особые теги (второй уровень доступа) создаёт и меняет только владелец")
+def _tag_rights(admin: User, *rights) -> None:
+    if any(rights) and admin.role != "owner":
+        raise HTTPException(403, "Теги с правами (второй уровень, редактирование портала) создаёт и меняет только владелец")
 
 
 @router.post("/tags")
 async def new_tag(form: TagForm, admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
-    _tag_rights(admin, form.special)
-    await tags.create(session, form.name or "", form.special)
+    _tag_rights(admin, form.special, form.admin)
+    await tags.create(session, form.name or "", bool(form.special), bool(form.admin))
     await _tags_changed(session)
     return {"tags": tags.all_tags()}
 
@@ -304,15 +300,17 @@ async def new_tag(form: TagForm, admin: User = Depends(require_admin), session: 
 @router.patch("/tags/{name}")
 async def patch_tag(name: str, form: TagForm, admin: User = Depends(require_admin),
                     session: AsyncSession = Depends(get_session)) -> dict:
-    _tag_rights(admin, name in tags.special())
-    await tags.update(session, name, name=form.name, color=form.color)
+    t = tags.info(name) or {}
+    _tag_rights(admin, t.get("special"), t.get("admin"), form.special, form.admin)
+    await tags.update(session, name, name=form.name, color=form.color, special_=form.special, admin=form.admin)
     await _tags_changed(session)
     return {"tags": tags.all_tags()}
 
 
 @router.delete("/tags/{name}")
 async def delete_tag(name: str, admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
-    _tag_rights(admin, name in tags.special())
+    t = tags.info(name) or {}
+    _tag_rights(admin, t.get("special"), t.get("admin"))
     await tags.delete(session, name)
     await _tags_changed(session)
     return {"tags": tags.all_tags()}

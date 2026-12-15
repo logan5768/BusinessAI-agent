@@ -119,7 +119,7 @@ async def membership(session: AsyncSession, user: User, chat_id: int) -> Chat:
 
 
 def has_tag(user: User, tags) -> bool:
-    return bool(set(user.tags or []) & set(tags or []))
+    return bool(user.department) and user.department in (tags or [])
 
 
 def can_write(user: User, chat: Chat, topic: Topic | None) -> bool:
