@@ -473,3 +473,12 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .tag-colors button:disabled { cursor: default; }
 .ev-tags i { font-style: normal; font-size: 12px; border-radius: 9px; padding: 0 7px; color: color-mix(in srgb, var(--c) 78%, #000); background: color-mix(in srgb, var(--c) 16%, var(--bg)); }
 .page-inner.wide { max-width: 1080px; }
+.ev-add { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--border);
+  background: none; font: inherit; color: var(--accent); text-align: left; cursor: pointer; }
+.ev-add:last-child { border-bottom: 0; }
+.ev-add:hover { background: var(--bg-hover); }
+.ev-add b { font-weight: 600; }
+.ev-add-plus { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; flex-shrink: 0;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c) 30%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 72%, #000) 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.ev-add-plus svg { stroke-width: 3; }

@@ -45,7 +45,7 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
   const [allDay, setAllDay] = useState(ev?.all_day || false);
   const [place, setPlace] = useState(ev?.place || "");
   const [notes, setNotes] = useState(ev?.notes || "");
-  const [who, setWho] = useState<string[]>(ev?.tags || (admin ? [] : own.slice(0, 1)));
+  const [who, setWho] = useState<string[]>(ev?.tags || own.slice(0, 1));
 
   async function save() {
     const at = (t: string) => new Date(`${date}T${allDay ? "00:00" : t}`).toISOString();
@@ -176,7 +176,6 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
       <div className="header">
         <button className="icon-btn" onClick={() => nav(`/chat/${chat.id}`)}><Back /></button>
         <div className="title"><b>Календарь</b><small><Emojify text={chat.title} /></small></div>
-        <button className="icon-btn" title="Новое событие" onClick={() => setEdit("new")}><Plus /></button>
       </div>
       <div className="page">
         <div className="page-inner wide">
@@ -236,8 +235,11 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
           </div>
           <div className="section">{day.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</div>
           <div className="card-box">
-            {mineList.length ? mineList.map(row)
-              : <div className="ev-empty">{otherList.length ? "У вас в этот день событий нет" : "Событий нет"}</div>}
+            <button className="ev-add" onClick={() => setEdit("new")}>
+              <span className="ev-add-plus" style={cv(ownTags[0] ? tagColor(ownTags[0]) : ACCENT)}><Plus width={18} /></span>
+              <span>Добавить событие{ownTags[0] ? <> отдела <b>{ownTags[0]}</b></> : ""}</span>
+            </button>
+            {mineList.map(row)}
           </div>
           {otherList.length > 0 && (
             <>
@@ -245,8 +247,8 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
               <div className="card-box">{otherList.map(row)}</div>
             </>
           )}
-          <p className="hint center">Цветом выделены дни вашего отдела и события для всех. Серые дни — события только других отделов.
-            Отмечайте события своим тегом. Кот ИИ тоже знает календарь.</p>
+          <p className="hint center">Цветом выделены дни вашего отдела и события для всех, серые — только других отделов.
+            Нажмите на дату, чтобы добавить событие. Кот ИИ тоже знает календарь.</p>
         </div>
       </div>
       {edit && <EventEditor chat={chat} ev={edit === "new" ? null : edit} day={day} onClose={() => setEdit(null)} onDone={done} />}
