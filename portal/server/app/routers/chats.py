@@ -99,6 +99,10 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
         "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
     } for t in ordered] if chat.kind == "group" else []
     out["members"] = len(await C.chat_member_ids(session, chat.id))
+    if chat.kind == "group":
+        from .. import calendar as K
+        ev = await K.next_event(session, user, chat)
+        out["next_event"] = K.payload(ev, user) if ev else None
     return out
 
 

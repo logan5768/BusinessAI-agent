@@ -50,6 +50,9 @@ class Portal:
     async def search(self, q: str, limit: int = 30) -> list[dict]:
         return await self._call("GET", "/api/worker/search", params={"q": q, "limit": limit})
 
+    async def events(self, user_id: int, days: int = 60) -> list[dict]:
+        return await self._call("GET", "/api/worker/events", params={"user_id": user_id, "days": days})
+
     async def employees(self) -> list[dict]:
         return await self._call("GET", "/api/worker/employees")
 

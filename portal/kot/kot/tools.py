@@ -89,6 +89,21 @@ def fmt(msgs: list[dict]) -> str:
 
 # --- чтение -------------------------------------------------------------------------------------
 
+async def list_events(ctx: Ctx, a: dict) -> str:
+    from datetime import datetime
+    events = await ctx.portal.events(ctx.requester["id"], int(a.get("days") or 60))   # глазами спрашивающего
+    if not events:
+        return "В календарях групп нет ближайших событий."
+    lines = []
+    for e in events:
+        start = datetime.fromisoformat(str(e["starts_at"]).replace("Z", "+00:00")).astimezone()
+        when = start.strftime("%d.%m.%Y") + ("" if e["all_day"] else start.strftime(" %H:%M"))
+        who = ", ".join(e["tags"]) if e["tags"] else "все"
+        extra = "".join(f"; {x}" for x in (e.get("place"), e.get("notes")) if x)
+        lines.append(f"{when} — {e['title']} (группа «{e['group']}», для: {who}{extra})")
+    return "\n".join(lines)
+
+
 async def list_topics(ctx: Ctx, a: dict) -> str:
     out = []
     for g in await ctx.portal.topics():
@@ -292,6 +307,8 @@ BASE: dict[str, Tool] = {
                  obj(["note"], note=S)),
     "forget": (forget, "Удалить заметку из памяти отдела по номеру.", obj(["number"], number={"type": "integer"})),
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
+    "list_events": (list_events, "Календарь групп: события (собрания, сроки, праздники) с датой, временем и для кого.",
+                    obj([], days={"type": "integer", "description": "на сколько дней вперёд, по умолчанию 60"})),
     "find_emoji": (find_emoji, "Найти эмодзи из набора портала (как на iPhone) по слову по-русски: «склад», «деньги», "
                    "«праздник». Иконки топиков и групп — только из этого набора.", obj(["query"], query=S)),
 }

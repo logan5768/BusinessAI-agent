@@ -12,6 +12,7 @@ import {
 } from "./Icons";
 import { Emoji, Emojify } from "../emoji";
 import EmojiPicker from "./EmojiPicker";
+import Calendar, { eventWhen } from "./Calendar";
 import { GroupEditor, TopicEditor } from "./editors";
 import MessageItem from "./MessageItem";
 import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast, useLongPress } from "./ui";
@@ -95,6 +96,15 @@ function TopicList({ chat }: { chat: ChatDetail }) {
       <div className="page">
         <div className="page-inner">
           <div className="card-box">
+            <div className="row cal-row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?calendar=1`)}>
+              <div className="topic-icon" style={{ width: 44, height: 44 }}><Emoji e="📅" size={32} /></div>
+              <div className="body">
+                <div className="line"><span className="name">Календарь</span></div>
+                <div className="line"><span className="sub">
+                  {chat.next_event ? <><b className="sub-sender">{eventWhen(chat.next_event)}: </b><Emojify text={chat.next_event.title} /></> : "Ближайших событий нет"}
+                </span></div>
+              </div>
+            </div>
             {chat.topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })} />)}
           </div>
           {chat.can_manage && <p className="hint center">Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
@@ -522,6 +532,7 @@ export default function ChatView() {
 
   if (error) return <div className="empty-main"><span>{error}</span></div>;
   if (!detail) return <Spinner />;
+  if (detail.kind === "group" && params.get("calendar")) return <Calendar chat={detail} />;
   if (detail.kind === "group" && !topicId) return <TopicList chat={detail} />;
   const topic = topicId ? detail.topics.find((t) => t.id === topicId) || null : null;
   if (detail.kind === "group" && !topic) return <div className="empty-main"><span>Нет такого топика</span></div>;

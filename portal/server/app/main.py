@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from . import assistant, chats, db, demo, push  # noqa: F401 — регистрируют обработчики сообщений
 from .company import company
 from .routers import admin, auth
+from .routers import calendar as calendar_router
 from .routers import demo as demo_router
 from .routers import chats as chats_router
 from .routers import features, notify, worker
@@ -44,6 +45,7 @@ app.include_router(features.router)
 app.include_router(notify.router)
 app.include_router(worker.router)
 app.include_router(demo_router.router)
+app.include_router(calendar_router.router)
 
 
 @app.get("/api/health")

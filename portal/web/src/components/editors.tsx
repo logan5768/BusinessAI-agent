@@ -18,7 +18,7 @@ export interface TopicFields {
   pinned?: boolean;
 }
 
-function TagPicker({ label, value, options, onChange }: { label: string; value: string[]; options: string[]; onChange: (v: string[]) => void }) {
+export function TagPicker({ label, value, options, onChange }: { label: string; value: string[]; options: string[]; onChange: (v: string[]) => void }) {
   return (
     <>
       <label className="field-label">{label}</label>

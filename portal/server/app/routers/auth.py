@@ -76,6 +76,8 @@ async def company_info() -> dict:
         "departments": list(company.departments),
         "special_tags": list(company.special_tags),
         "assistants": {lvl: {"name": a.name, "emoji": a.emoji} for lvl, a in company.assistants.items()},
+        "links": [{"name": n.strip(), "url": u.strip().rstrip("/")} for n, u in settings.links],
+        "demo": settings.demo,
     }
 
 

@@ -328,6 +328,25 @@ async def new_group(form: GroupForm, w: Worker = Depends(worker), session: Async
     return {"id": chat.id, "title": chat.title, "level": chat.level, "icon": chat.icon}
 
 
+@router.get("/events")
+async def worker_events(user_id: int, days: int = 60, w: Worker = Depends(worker),
+                        session: AsyncSession = Depends(get_session)) -> list[dict]:
+    """Календарь глазами сотрудника, который спрашивает: группы его уровня (и уровня помощника),
+    события для всех и для его тегов. Ближайшие days дней и неделя назад."""
+    from datetime import timedelta
+
+    from .. import calendar as K
+    who = await session.get(User, user_id)
+    if who is None or who.blocked:
+        raise HTTPException(404, "Нет такого сотрудника")
+    out = []
+    groups = select(Chat).where(Chat.kind == "group", Chat.level <= min(w.level, who.level))
+    for chat in (await session.scalars(groups)).all():
+        for e in await K.events(session, who, chat, now() - timedelta(days=7), now() + timedelta(days=max(1, min(days, 400)))):
+            out.append({**K.payload(e), "group": chat.title})
+    return sorted(out, key=lambda e: e["starts_at"])
+
+
 @router.get("/emoji")
 async def find_emoji(q: str, w: Worker = Depends(worker)) -> list[dict]:
     """Эмодзи из набора портала по слову (по-русски) — для иконок топиков и групп и для ответов."""

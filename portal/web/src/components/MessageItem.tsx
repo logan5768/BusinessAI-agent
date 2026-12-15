@@ -6,6 +6,7 @@ import type { Attachment, Message } from "../types";
 import { colorFor, duration, fileSize, time } from "../util";
 import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
 import { Emoji, Emojify, onlyEmoji } from "../emoji";
+import DocViewer, { canPreview } from "./DocViewer";
 import { Avatar, toast, useLongPress } from "./ui";
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
@@ -45,11 +46,19 @@ function Photos({ items, onOpen }: { items: Attachment[]; onOpen: (a: Attachment
 }
 
 function FileCard({ a }: { a: Attachment }) {
+  const [open, setOpen] = useState(false);
+  const view = canPreview(a);
+  const ext = (a.filename.split(".").pop() || "").toUpperCase().slice(0, 4);
   return (
-    <a className="file" href={`${a.url}?download=1`} download={a.filename}>
-      <span className="ficon"><FileIcon width={22} /></span>
-      <span className="finfo"><b>{a.filename}</b><small>{fileSize(a.size)} · <Download width={12} /> скачать</small></span>
-    </a>
+    <>
+      <a className="file" href={`${a.url}?download=1`} download={a.filename}
+         onClick={(e) => { if (view) { e.preventDefault(); setOpen(true); } }}>
+        <span className={`ficon ${ext.toLowerCase()}`}>{ext && ext.length <= 4 ? <b>{ext}</b> : <FileIcon width={22} />}</span>
+        <span className="finfo"><b>{a.filename}</b>
+          <small>{fileSize(a.size)} · {view ? "открыть" : <><Download width={12} /> скачать</>}</small></span>
+      </a>
+      {open && <DocViewer a={a} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

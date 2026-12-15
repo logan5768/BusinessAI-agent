@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { api } from "../api";
+import Companies from "../components/Companies";
 import { Avatar } from "../components/ui";
 import { useStore } from "../store";
 
@@ -114,6 +115,7 @@ export default function Welcome() {
             </button>
           </form>
         )}
+        {step === "start" && <Companies />}
       </div>
     </div>
   );

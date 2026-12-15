@@ -89,9 +89,19 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
 C.message_hooks.append(on_message)
 
 
+last_poll: dict[int, float] = {}   # уровень -> когда помощник последний раз забирал задачи
+
+
+def connected(level: int) -> bool:
+    """Помощник уровня на связи (забирал задачи в последние две минуты)."""
+    t = last_poll.get(level)
+    return t is not None and asyncio.get_running_loop().time() - t < 120
+
+
 async def take(session: AsyncSession, level: int, timeout: float) -> list[AssistantTask]:
     """Новые задачи уровня; если их нет — ждём до timeout секунд (long polling)."""
     loop = asyncio.get_running_loop()
+    last_poll[level] = loop.time()
     deadline = loop.time() + max(0.0, min(timeout, 55))
     while True:
         _wakeup[level].clear()

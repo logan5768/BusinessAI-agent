@@ -15,6 +15,8 @@ export interface Company {
   departments: string[];
   special_tags: string[];
   assistants: Record<string, { name: string; emoji: string }>;
+  links?: { name: string; url: string }[];
+  demo?: boolean;
 }
 
 export interface UserBrief {
@@ -65,6 +67,21 @@ export interface ChatDetail extends ChatSummary {
   push: boolean | null;
   topics: Topic[];
   members: number;
+  next_event?: CalEvent | null;
+}
+
+export interface CalEvent {
+  id: number;
+  chat_id: number;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  all_day: boolean;
+  place: string;
+  notes: string;
+  tags: string[];
+  author: string | null;
+  can_edit: boolean;
 }
 
 export interface Attachment {

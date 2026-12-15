@@ -16,8 +16,9 @@ class TZDateTime(TypeDecorator):
     cache_ok = True
 
     def process_bind_param(self, value, dialect):
-        if isinstance(value, datetime) and value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
+        if isinstance(value, datetime):
+            # местное время (с поясом) переводим в UTC: SQLite пояс не хранит
+            value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
         return value
 
     def process_result_value(self, value, dialect):
@@ -281,3 +282,20 @@ class AssistantTask(Base):
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)   # new | taken | done
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
     taken_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+
+
+class Event(Base):
+    """Событие календаря группы. tags — для кого (теги и отделы); пусто — для всех участников группы."""
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    starts_at: Mapped[datetime] = mapped_column(TZDateTime(), index=True)
+    ends_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    place: Mapped[str] = mapped_column(String(200), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

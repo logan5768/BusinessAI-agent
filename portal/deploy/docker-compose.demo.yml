@@ -1,7 +1,9 @@
 # Демо-портал: пример переписки сотрудников со всеми возможностями, вход без QR (выбор сотрудника).
-# Отдельная база и файлы — рабочий портал не затрагивается.
-#   docker compose -f docker-compose.demo.yml up -d --build      → http://127.0.0.1:8100
-# Начать демо заново: docker compose -f docker-compose.demo.yml down -v && ... up -d
+# Отдельная база, файлы и домики помощников — рабочий портал не затрагивается.
+#   docker compose -f docker-compose.demo.yml up -d --build                 → http://127.0.0.1:8100
+# С настоящими ИИ помощниками (те же движок и ключи, что в kot1.env / kot2.env, свои домики):
+#   docker compose -f docker-compose.demo.yml --profile kot up -d --build
+# Без них помощник в демо отвечает заготовкой. Начать заново: ... down -v, затем up.
 name: portal-demo
 
 services:
@@ -15,6 +17,9 @@ services:
       SESSION_COOKIE: demo_sid          # своё имя cookie: на том же адресе не выходит из рабочего портала
       COMPANY_CONFIG: /config/company.demo.yaml
       PUBLIC_URL: http://127.0.0.1:8100
+      PORTAL_LINKS: ${DEMO_PORTAL_LINKS:-}
+      ASSISTANT_TOKEN_1: ${DEMO_ASSISTANT_TOKEN_1:-}
+      ASSISTANT_TOKEN_2: ${DEMO_ASSISTANT_TOKEN_2:-}
       TZ: ${TZ:-Europe/Moscow}
     volumes:
       - demo-data:/data
@@ -22,5 +27,39 @@ services:
     ports:
       - "127.0.0.1:8100:8000"
 
+  kot1:
+    profiles: ["kot"]
+    build:
+      context: ../kot
+      args:
+        AGENT_CLI_INSTALL: ${AGENT_CLI_INSTALL:-}
+    restart: unless-stopped
+    env_file: kot1.env
+    environment:
+      PORTAL_URL: http://server:8000
+      ASSISTANT_TOKEN: ${DEMO_ASSISTANT_TOKEN_1:?задайте DEMO_ASSISTANT_TOKEN_1 в .env}
+    volumes:
+      - demo-house-level1:/house
+    depends_on:
+      - server
+
+  kot2:
+    profiles: ["kot"]
+    build:
+      context: ../kot
+      args:
+        AGENT_CLI_INSTALL: ${AGENT_CLI_INSTALL:-}
+    restart: unless-stopped
+    env_file: kot2.env
+    environment:
+      PORTAL_URL: http://server:8000
+      ASSISTANT_TOKEN: ${DEMO_ASSISTANT_TOKEN_2:?задайте DEMO_ASSISTANT_TOKEN_2 в .env}
+    volumes:
+      - demo-house-level2:/house
+    depends_on:
+      - server
+
 volumes:
   demo-data:
+  demo-house-level1:
+  demo-house-level2:

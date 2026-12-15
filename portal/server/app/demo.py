@@ -123,6 +123,83 @@ def pdf(title: str, lines: list[str]) -> bytes:
     return buf.getvalue()
 
 
+def _zip(files: dict[str, str]) -> bytes:
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+def _x(s) -> str:
+    from xml.sax.saxutils import escape
+    return escape(str(s))
+
+
+def docx(title: str, paragraphs: list[str]) -> bytes:
+    """Простой документ Word: заголовок и абзацы (строка с «# » — подзаголовок)."""
+    def para(text: str, style: str | None = None) -> str:
+        ppr = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
+        rpr = "<w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr>" if style else ""
+        return f"<w:p>{ppr}<w:r>{rpr}<w:t xml:space=\"preserve\">{_x(text)}</w:t></w:r></w:p>"
+    body = para(title, "Heading1") + "".join(para(t[2:], "Heading2") if t.startswith("# ") else para(t) for t in paragraphs)
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    return _zip({
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/document.xml": f'<?xml version="1.0" encoding="UTF-8"?><w:document {ns}><w:body>{body}</w:body></w:document>',
+    })
+
+
+def xlsx(sheets: dict[str, list[list]]) -> bytes:
+    """Простая книга Excel: листы с ячейками (числа — числами, остальное — текстом)."""
+    def col(i: int) -> str:
+        s = ""
+        i += 1
+        while i:
+            i, r = divmod(i - 1, 26)
+            s = chr(65 + r) + s
+        return s
+
+    def cell(ref: str, v) -> str:
+        if isinstance(v, (int, float)):
+            return f'<c r="{ref}"><v>{v}</v></c>'
+        return f'<c r="{ref}" t="inlineStr"><is><t>{_x(v)}</t></is></c>'
+    files = {}
+    names = list(sheets)
+    for n, rows in enumerate(sheets.values(), 1):
+        data = "".join(f'<row r="{r}">' + "".join(cell(f"{col(c)}{r}", v) for c, v in enumerate(row)) + "</row>"
+                       for r, row in enumerate(rows, 1))
+        files[f"xl/worksheets/sheet{n}.xml"] = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                                               f"<sheetData>{data}</sheetData></worksheet>")
+    over = "".join(f'<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                   for n in range(1, len(names) + 1))
+    files["[Content_Types].xml"] = ('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                                    '<Default Extension="xml" ContentType="application/xml"/>'
+                                    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                                    f"{over}</Types>")
+    files["_rels/.rels"] = ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    files["xl/workbook.xml"] = ('<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                                + "".join(f'<sheet name="{_x(nm)}" sheetId="{n}" r:id="rId{n}"/>' for n, nm in enumerate(names, 1))
+                                + "</sheets></workbook>")
+    files["xl/_rels/workbook.xml.rels"] = ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                           + "".join(f'<Relationship Id="rId{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{n}.xml"/>'
+                                                     for n in range(1, len(names) + 1)) + "</Relationships>")
+    return _zip(files)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
 def _ffmpeg(args: list[str], suffix: str) -> bytes | None:
     if not shutil.which("ffmpeg"):
         return None
@@ -184,7 +261,20 @@ class Writer:
             atts.append(await media.accept(up, level, user.id, voice=voice_secs is not None, duration=voice_secs, position=i))
         if not atts:
             return await self.say(user, chat, topic, text, **kw) if text else None
-        return await self.say(user, chat, topic, text, kind="media", attachments=atts, **kw)
+        msg = await self.say(user, chat, topic, text, kind="media", attachments=atts, **kw)
+        from . import assistant as A
+        flevel = A.file_level(chat, topic)
+        if flevel is not None:
+            for a in atts:
+                await A.enqueue(self.s, flevel, "file", {"attachment_id": a.id})
+        return msg
+
+    async def event(self, chat: Chat, by: User, title: str, day: int, hour: int | None, minute: int = 0,
+                    hours: float = 1, tags=(), place: str = "", notes: str = "") -> None:
+        from . import calendar as K
+        base = datetime.now().astimezone().replace(hour=hour or 0, minute=minute, second=0, microsecond=0) + timedelta(days=day)
+        await K.create(self.s, by, chat, title=title, starts_at=base, all_day=hour is None, tags=list(tags),
+                       ends_at=None if hour is None else base + timedelta(hours=hours), place=place, notes=notes)
 
     async def react(self, msg: Message, pairs: list[tuple[User, str]]) -> None:
         for u, e in pairs:
@@ -281,6 +371,12 @@ async def seed_demo(session: AsyncSession) -> bool:
                   "Материал;Остаток;Ед.\nПлита 18 мм;14;лист\nПлита 10 мм;52;лист\nКраска белая;9;кг\nКромка;340;м\n".encode())],
                   reply_to_id=rest.id)
     await w.say(maria, main, t["Склад"], "Дима, для заказа на 120 шт. плит хватит? Нужно 30 листов.")
+    await w.files(elena, main, t["Офис"], [("Регламент приёмки товара.docx", DOCX, docx("Регламент приёмки товара", [
+        "Документ определяет порядок приёмки материалов на склад.",
+        "# 1. Проверка документов", "Кладовщик сверяет накладную с заказом: наименование, количество, цену.",
+        "# 2. Осмотр", "Плиты осматриваются на сколы и влагу. Брак фотографируется и отправляется в топик «Склад».",
+        "# 3. Оприходование", "Принятый товар вносится в остатки в тот же день."]))],
+        "Обновила регламент приёмки — посмотрите, пожалуйста 📄")
     fwd = await w.say(dima, main, t["Офис"],
                       "Клиент согласовал образец 👆 Заказ 120 шт., срок — 20-е число.",
                       forward={"from": maria.full_name, "chat": f"{main.title} › Продажи"})
@@ -289,6 +385,12 @@ async def seed_demo(session: AsyncSession) -> bool:
     # день 2 -------------------------------------------------------------------------------------
     w.next_day()
     await w.say(igor, main, t["Производство"], "Доброе утро! Сегодня запускаем заказ на 120 панелей. Сергей — на станке №1.")
+    await w.files(igor, main, t["Производство"], [("План производства.xlsx", XLSX, xlsx({
+        "Неделя": [["Изделие", "Пн", "Вт", "Ср", "Чт", "Пт", "Итого"],
+                   ["Панель 18 мм", 40, 40, 40, 0, 0, 120], ["Полка 600", 0, 0, 20, 20, 20, 60],
+                   ["Фасад крашеный", 10, 10, 10, 10, 10, 50]],
+        "Станки": [["Станок", "Смена", "Оператор"], ["№1", "Утро", "Сергей Павлов"], ["№2", "Профилактика", "—"]]}))],
+        "План на неделю 👇")
     await w.files(igor, main, t["Производство"], [("Станок.mp4", "video/mp4", video(5))], "Новый станок в работе 💪")
     album = await w.files(sergey, main, t["Производство"], [
         (f"Партия {i}.jpg", "image/jpeg", picture(cap, top, bottom, scene)) for i, (cap, top, bottom, scene) in enumerate([
@@ -361,6 +463,19 @@ async def seed_demo(session: AsyncSession) -> bool:
         await w.say(u, chat, None, ask)
         await w.say(bot, chat, None, answer)
 
+    # календарь: события для всех и для отделов --------------------------------------------------
+    await w.event(main, anna, "Общее собрание", 2, 16, place="Переговорная", notes="План на январь, новогодний праздник")
+    await w.event(main, anna, "Новогодний праздник 🎄", 9, 18, hours=4, place="Кафе «Сосны»")
+    await w.event(main, igor, "Профилактика станка №2", 0, 8, hours=4, tags=["Производство"])
+    await w.event(main, igor, "Планёрка производства", 1, 8, minute=30, hours=0.5, tags=["Производство"])
+    await w.event(main, dima, "Инвентаризация склада", 4, None, tags=["Склад"], notes="Остатки до 12:00")
+    await w.event(main, maria, "Приезд клиента: образцы полок", 3, 11, tags=["Продажи", "Производство"], place="Цех")
+    await w.event(main, elena, "Сдать отчёты по командировкам", 6, None, notes="Все сотрудники, кто был в поездках")
+    if second is not None:
+        await w.event(second, anna, "Совещание руководства", 1, 10, place="Кабинет директора")
+        await w.event(second, elena, "Срок оплаты счёта № 418", 2, None, tags=["Документы"])
+        await w.event(second, elena, "Сводка расходов за год", 12, None, tags=["Руководитель", "Документы"])
+
     main_pinned = t["Оповещения"]
     main_pinned.pinned_at = now()
     await session.commit()
@@ -405,6 +520,9 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
     elif topic is not None and topic.assistant and chat.kind == "group":
         level = chat.level
     else:
+        return
+    from . import assistant as A
+    if A.connected(level):   # настоящий ИИ помощник подключён — он и ответит
         return
     task = asyncio.create_task(_answer(chat.id, topic.id if topic else None, msg.id, level))
     _tasks.add(task)

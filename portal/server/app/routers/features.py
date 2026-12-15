@@ -7,7 +7,7 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import chats as C
-from .. import emoji, media
+from .. import emoji, media, preview
 from ..db import get_session
 from ..deps import current_user
 from ..hub import hub
@@ -73,13 +73,28 @@ async def get_file(attachment_id: int, thumb: bool = False, download: bool = Fal
     path = storage.path(att.level, key)
     if not path.exists():
         raise HTTPException(404, "Файл не найден")
-    inline = not download and att.kind in ("photo", "video", "voice")
+    inline = not download and (att.kind in ("photo", "video", "voice") or preview.kind(att.filename, att.mime) == "pdf")
     return FileResponse(path, media_type="image/jpeg" if key == att.thumb_key and thumb else att.mime,
                         filename=att.filename, content_disposition_type="inline" if inline else "attachment",
                         headers={"Cache-Control": "private, max-age=86400"})
 
 
-# --- стикеры ---------------------------------------------------------------------------------
+@router.get("/files/{attachment_id}/preview")
+async def file_preview(attachment_id: int, user: User = Depends(current_user),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    """Содержимое документа для просмотра в портале (таблица или текст)."""
+    att = await session.get(Attachment, attachment_id)
+    if att is None or att.message_id is None:
+        raise HTTPException(404, "Нет такого файла")
+    await visible_message(session, user, att.message_id)
+    k = preview.kind(att.filename, att.mime)
+    if k in (None, "pdf"):
+        return {"kind": k or "none"}
+    path = storage.path(att.level, att.key)
+    if not path.exists() or att.size > 20 * 1024 * 1024:
+        return {"kind": "none"}
+    return preview.build(att.filename, path.read_bytes())
+
 
 # --- реакции --------------------------------------------------------------------------------
 

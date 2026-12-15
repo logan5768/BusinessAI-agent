@@ -82,3 +82,11 @@ docker compose exec db pg_dump -U portal portal > backup.sql
 docker compose -f docker-compose.demo.yml up -d --build      # http://127.0.0.1:8100
 docker compose -f docker-compose.demo.yml down -v            # удалить демо (при новом запуске — заново)
 ```
+
+Без ИИ помощников в демо Кот отвечает заготовкой. Чтобы показать настоящего Кота (поиск по переписке
+и файлам, календарь, черновики постов и опросов), задайте в `.env` `DEMO_ASSISTANT_TOKEN_1/2` и запустите
+с профилем `kot` — помощники возьмут движок и ключи из `kot1.env` / `kot2.env`, домики у демо свои:
+
+```bash
+docker compose -f docker-compose.demo.yml --profile kot up -d --build
+```
