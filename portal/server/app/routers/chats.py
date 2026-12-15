@@ -48,7 +48,7 @@ async def chat_summary(session: AsyncSession, user: User, chat: Chat) -> dict:
         sender = await session.get(User, last.sender_id) if last.sender_id else None
         last_payload = {"id": last.id, "text": last.text[:120], "kind": last.kind, "created_at": last.created_at,
                         "sender": sender.full_name if sender else None}
-    return {"id": chat.id, "kind": chat.kind, "title": title, "level": chat.level, "peer": peer,
+    return {"id": chat.id, "kind": chat.kind, "title": title, "icon": chat.icon, "level": chat.level, "peer": peer,
             "unread": unread, "last_message": last_payload, "pinned": chat.kind in ("assistant", "group"),
             "last_message_at": chat.last_message_at}
 
@@ -83,16 +83,21 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
     out = await chat_summary(session, user, chat)
     out["can_write"] = C.can_write(user, chat, None) if chat.kind != "group" else None
     out["push"] = await push.effective_push(session, user, chat, None) if chat.kind != "group" else None
+    lasts = {t.id: await C.topic_last_message(session, user, t) for t in chat.topics} if chat.kind == "group" else {}
+
     async def last(t: Topic) -> dict | None:
-        m = await C.topic_last_message(session, user, t)
+        m = lasts.get(t.id)
         return C.short_preview(m, await session.get(User, m.sender_id) if m and m.sender_id else None) if m else None
 
+    ordered = sorted(chat.topics, key=lambda t: C.topic_order(t, lasts[t.id].id if lasts.get(t.id) else None))
+    out["can_manage"] = chat.kind == "group" and user.is_admin and (chat.level <= 1 or user.level >= 2)
     out["topics"] = [{
         "id": t.id, "title": t.title, "icon": t.icon, "dept": C.dept_index(t.title), "last_message": await last(t),
+        "pinned": t.pinned_at is not None,
         "unread": await C.unread_count(session, user, chat, t),
         "can_write": C.can_write(user, chat, t), "inbox": bool(t.inbox_tags), "assistant": t.assistant,
         "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
-    } for t in chat.topics] if chat.kind == "group" else []
+    } for t in ordered] if chat.kind == "group" else []
     out["members"] = len(await C.chat_member_ids(session, chat.id))
     return out
 

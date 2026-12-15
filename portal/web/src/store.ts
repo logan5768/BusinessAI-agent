@@ -149,6 +149,8 @@ export const useStore = create<State>((set, get) => ({
       }));
     } else if (type === "presence") {
       set((s) => ({ online: { ...s.online, [ev.user_id as number]: ev.online as boolean } }));
+    } else if (type === "pins") {
+      window.dispatchEvent(new CustomEvent("portal:pins", { detail: ev }));
     } else if (type === "chats_changed") {
       get().loadChats().catch(() => {});
       const id = ev.chat_id as number;

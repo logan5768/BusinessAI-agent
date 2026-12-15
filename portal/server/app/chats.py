@@ -444,10 +444,54 @@ async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
     for field in ("assistant", "loud"):
         if changes.get(field) is not None:
             setattr(topic, field, bool(changes[field]))
+    if changes.get("pinned") is not None:
+        topic.pinned_at = (topic.pinned_at or now()) if changes["pinned"] else None
     await session.commit()
     chat = await session.get(Chat, topic.chat_id)
     await notify_structure(session, chat)
     return topic
+
+
+async def update_group(session: AsyncSession, chat: Chat, title: str | None = None, icon: str | None = None) -> Chat:
+    if title is not None:
+        title = " ".join(title.split())[:120]
+        if not title:
+            raise HTTPException(422, "Нужно название группы")
+        chat.title = title
+    if icon is not None:
+        chat.icon = _clean_icon(icon)
+    await session.commit()
+    await notify_structure(session, chat)
+    return chat
+
+
+async def delete_topic(session: AsyncSession, topic: Topic) -> None:
+    """Удалить топик вместе с сообщениями и файлами. Последний топик группы удалить нельзя."""
+    from .models import Attachment
+    from .storage import storage
+    chat = await session.get(Chat, topic.chat_id)
+    count = await session.scalar(select(func.count()).select_from(Topic).where(Topic.chat_id == topic.chat_id))
+    if count <= 1:
+        raise HTTPException(422, "В группе должен остаться хотя бы один топик")
+    atts = (await session.scalars(select(Attachment).join(Message, Message.id == Attachment.message_id)
+                                  .where(Message.topic_id == topic.id))).all()
+    for a in atts:
+        storage.delete(a.level, a.key)
+        storage.delete(a.level, a.thumb_key)
+    await session.execute(delete(ReadState).where(ReadState.topic_id == topic.id, ReadState.chat_id == topic.chat_id))
+    await session.execute(delete(Message).where(Message.topic_id == topic.id))
+    await session.delete(topic)
+    await session.commit()
+    await notify_structure(session, chat)
+
+
+def topic_order(t: Topic, last_id: int | None):
+    """Как в Telegram: закреплённые — сверху (в порядке закрепления), дальше — по свежести сообщений."""
+    if t.pinned_at:
+        return (0, t.pinned_at.timestamp(), 0)
+    if last_id:
+        return (1, -last_id, 0)
+    return (2, 0, t.position)
 
 
 def _norm_title(s: str) -> str:
@@ -468,5 +512,5 @@ def _clean_icon(icon: str | None) -> str | None:
 
 def topic_payload(t: Topic) -> dict:
     return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "icon": t.icon, "dept": dept_index(t.title),
-            "write_tags": t.write_tags,
+            "pinned": t.pinned_at is not None, "write_tags": t.write_tags,
             "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud}

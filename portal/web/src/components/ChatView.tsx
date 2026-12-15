@@ -8,10 +8,11 @@ import { dayLabel, lastSeen, listTime, plural, preview, sameDay } from "../util"
 import { chatAvatar } from "./Sidebar";
 import Composer from "./Composer";
 import {
-  Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Reply, Trash, Users,
+  Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Plus, Reply, Trash, Users,
 } from "./Icons";
+import { GroupEditor, TopicEditor } from "./editors";
 import MessageItem from "./MessageItem";
-import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast } from "./ui";
+import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast, useLongPress } from "./ui";
 
 const EMPTY: Message[] = [];
 
@@ -30,42 +31,88 @@ async function setPush(chatId: number, topicId: number | null, push: boolean) {
   }
 }
 
+function TopicRow({ chat, t, onMenu }: { chat: ChatDetail; t: Topic; onMenu: (t: Topic, x: number, y: number) => void }) {
+  const nav = useNavigate();
+  const press = useLongPress((x, y) => onMenu(t, x, y));
+  return (
+    <div className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)} {...press}>
+      {topicIcon(t, 44, chat.level)}
+      <div className="body">
+        <div className="line">
+          <span className="name">{t.title}{!t.push && <BellOff width={13} className="muted" />}</span>
+          {t.last_message && <span className="meta">{listTime(t.last_message.created_at)}</span>}
+        </div>
+        {t.last_message && (
+          <div className="line">
+            <span className="sub">
+              {t.last_message.sender ? <b className="sub-sender">{t.last_message.sender}: </b> : null}
+              {preview(t.last_message.kind, t.last_message.text)}
+            </span>
+          </div>
+        )}
+      </div>
+      {t.unread > 0 ? <span className={`badge ${t.push ? "" : "quiet"}`}>{t.unread}</span>
+        : t.pinned && <Pin width={16} className="muted" style={{ flexShrink: 0 }} />}
+    </div>
+  );
+}
+
 function TopicList({ chat }: { chat: ChatDetail }) {
   const nav = useNavigate();
+  const [menu, setMenu] = useState<{ t: Topic; x: number; y: number } | null>(null);
+  const [editTopic, setEditTopic] = useState<Topic | Record<string, never> | null>(null);
+  const [editGroup, setEditGroup] = useState(false);
+  const reload = () => useStore.getState().loadChat(chat.id).then(() => useStore.getState().loadChats());
+  const act = async (fn: () => Promise<unknown>, ok?: string) => {
+    setMenu(null);
+    try {
+      await fn();
+      await reload();
+      if (ok) toast(ok);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
   return (
     <>
       <div className="header">
         <button className="icon-btn" onClick={() => nav("/")}><Back /></button>
         {chatAvatar(chat, 40)}
         <div className="title"><b>{chat.title}</b><small>{plural(chat.members, ["участник", "участника", "участников"])}</small></div>
+        {chat.can_manage && <button className="icon-btn" title="Новый топик" onClick={() => setEditTopic({})}><Plus /></button>}
+        {chat.can_manage && <button className="icon-btn" title="Изменить группу" onClick={() => setEditGroup(true)}><Edit /></button>}
         <MembersButton chatId={chat.id} />
       </div>
       <div className="page">
         <div className="page-inner">
           <div className="card-box">
-            {chat.topics.map((t) => (
-              <div key={t.id} className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)}>
-                {topicIcon(t, 44, chat.level)}
-                <div className="body">
-                  <div className="line">
-                    <span className="name">{t.title}{!t.push && <BellOff width={13} className="muted" />}</span>
-                    {t.last_message && <span className="meta">{listTime(t.last_message.created_at)}</span>}
-                  </div>
-                  {t.last_message && (
-                    <div className="line">
-                      <span className="sub">
-                        {t.last_message.sender ? <b className="sub-sender">{t.last_message.sender}: </b> : null}
-                        {preview(t.last_message.kind, t.last_message.text)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                {t.unread > 0 && <span className={`badge ${t.push ? "" : "quiet"}`}>{t.unread}</span>}
-              </div>
-            ))}
+            {chat.topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })} />)}
           </div>
+          {chat.can_manage && <p className="hint center">Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
         </div>
       </div>
+      {menu && (
+        <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+          {chat.can_manage && (
+            <MenuItem icon={<Pin />} onClick={() => act(() => api.patch(`/api/admin/topics/${menu.t.id}`, { pinned: !menu.t.pinned }),
+              menu.t.pinned ? "Топик откреплён" : "Топик закреплён")}>{menu.t.pinned ? "Открепить" : "Закрепить наверху"}</MenuItem>
+          )}
+          <MenuItem icon={menu.t.push ? <BellOff /> : <Bell />} onClick={() => { setMenu(null); setPush(chat.id, menu.t.id, !menu.t.push); }}>
+            {menu.t.push ? "Выключить уведомления" : "Включить уведомления"}
+          </MenuItem>
+          {chat.can_manage && <MenuItem icon={<Edit />} onClick={() => { setEditTopic(menu.t); setMenu(null); }}>Изменить</MenuItem>}
+          {chat.can_manage && (
+            <MenuItem danger icon={<Trash />} onClick={() => {
+              if (window.confirm(`Удалить топик «${menu.t.title}» вместе со всеми сообщениями и файлами? Это нельзя отменить.`))
+                act(() => api.del(`/api/admin/topics/${menu.t.id}`), "Топик удалён");
+              else setMenu(null);
+            }}>Удалить</MenuItem>
+          )}
+        </Menu>
+      )}
+      {editTopic && <TopicEditor groupId={chat.id} topic={editTopic} onClose={() => setEditTopic(null)}
+                                 onDone={() => { setEditTopic(null); reload(); }} />}
+      {editGroup && <GroupEditor group={chat} onClose={() => setEditGroup(false)} onDone={() => { setEditGroup(false); reload(); }} />}
     </>
   );
 }
@@ -167,18 +214,17 @@ function Lightbox({ items, index, onClose }: { items: Attachment[]; index: numbe
   );
 }
 
-function PinnedBar({ chatId, topicId, onJump, version }: { chatId: number; topicId: number | null; onJump: (id: number) => void; version: number }) {
-  const [pins, setPins] = useState<Message[]>([]);
+function PinnedBar({ pins, onJump, onUnpin }: { pins: Message[]; onJump: (id: number) => void; onUnpin?: (id: number) => void }) {
   const [idx, setIdx] = useState(0);
-  useEffect(() => {
-    api.get<Message[]>(`/api/chats/${chatId}/pins${qs({ topic_id: topicId })}`).then((p) => { setPins(p); setIdx(0); }).catch(() => setPins([]));
-  }, [chatId, topicId, version]);
   if (!pins.length) return null;
   const p = pins[idx % pins.length];
   return (
     <div className="pinned-bar" onClick={() => { onJump(p.id); setIdx(idx + 1); }}>
       <Pin width={18} className="muted" />
       <div className="pb"><b>Закреплено{pins.length > 1 ? ` ${(idx % pins.length) + 1}/${pins.length}` : ""}</b><span>{preview(p.kind, p.text)}</span></div>
+      {onUnpin && (
+        <button className="icon-btn" title="Открепить" onClick={(e) => { e.stopPropagation(); onUnpin(p.id); }}><Close width={18} /></button>
+      )}
     </div>
   );
 }
@@ -206,9 +252,38 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   const [lightbox, setLightbox] = useState<{ items: Attachment[]; index: number } | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [showJump, setShowJump] = useState(false);
-  const [pinVersion, setPinVersion] = useState(0);
+  const [pins, setPins] = useState<Message[]>([]);
   const [, tick] = useState(0);
   const topicId = topic?.id ?? null;
+
+  const act = async (fn: () => Promise<unknown>, ok?: string) => {
+    setMenu(null);
+    try {
+      await fn();
+      if (ok) toast(ok);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+
+  const canPin = (chat.kind !== "group" || me.role !== "member") && !topic?.inbox && chat.kind !== "service";
+  const loadPins = useCallback(() => {
+    api.get<Message[]>(`/api/chats/${chat.id}/pins${qs({ topic_id: topicId })}`).then(setPins).catch(() => setPins([]));
+  }, [chat.id, topicId]);
+  useEffect(() => {
+    loadPins();
+    const onPins = (e: Event) => {
+      const d = (e as CustomEvent).detail as { chat_id: number; topic_id: number | null };
+      if (d.chat_id === chat.id && (d.topic_id ?? null) === topicId) loadPins();
+    };
+    window.addEventListener("portal:pins", onPins);
+    return () => window.removeEventListener("portal:pins", onPins);
+  }, [loadPins, chat.id, topicId]);
+  const togglePin = (id: number, pinned: boolean) => act(async () => {
+    if (pinned) await api.del(`/api/messages/${id}/pin`);
+    else await api.post(`/api/messages/${id}/pin`);
+    loadPins();
+  }, pinned ? "Откреплено" : "Закреплено");
 
   const scrollToBottom = useCallback(() => {
     const el = scroller.current;
@@ -295,15 +370,6 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
     }
   }
 
-  const act = async (fn: () => Promise<unknown>, ok?: string) => {
-    setMenu(null);
-    try {
-      await fn();
-      if (ok) toast(ok);
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  };
 
   const canWrite = topic ? topic.can_write : chat.can_write !== false;
   const nowTyping = (typing || []).filter((t) => t.until > Date.now());
@@ -338,7 +404,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
         )}
         {isGroup && <MembersButton chatId={chat.id} />}
       </div>
-      <PinnedBar chatId={chat.id} topicId={topicId} onJump={jumpTo} version={pinVersion} />
+      <PinnedBar pins={pins} onJump={jumpTo} onUnpin={canPin ? (id) => togglePin(id, true) : undefined} />
       <div className="messages" ref={scroller} onScroll={onScroll}>
         <div className="messages-inner" ref={inner}>
           {loading && <Spinner />}
@@ -381,12 +447,10 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
           {canWrite && menu.m.kind !== "deleted" && <MenuItem icon={<Reply />} onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}>Ответить</MenuItem>}
           {menu.m.text && <MenuItem icon={<Copy />} onClick={() => act(() => navigator.clipboard.writeText(menu.m.text), "Скопировано")}>Копировать текст</MenuItem>}
           {!["deleted", "service", "poll"].includes(menu.m.kind) && <MenuItem icon={<Forward />} onClick={() => { setForwarding(menu.m); setMenu(null); }}>Переслать</MenuItem>}
-          {menu.m.kind !== "deleted" && (
-            <MenuItem icon={<Pin />} onClick={() => act(async () => {
-              await api.post(`/api/messages/${menu.m.id}/pin`);
-              setPinVersion((v) => v + 1);
-            }, "Закреплено")}>Закрепить</MenuItem>
-          )}
+          {canPin && menu.m.kind !== "deleted" && menu.m.kind !== "service" && (() => {
+            const pinned = pins.some((p) => p.id === menu.m.id);
+            return <MenuItem icon={<Pin />} onClick={() => togglePin(menu.m.id, pinned)}>{pinned ? "Открепить" : "Закрепить"}</MenuItem>;
+          })()}
           {menu.m.kind === "poll" && menu.m.sender?.id === me.id && !menu.m.poll?.closed && (
             <MenuItem icon={<Close />} onClick={() => act(async () => useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${menu.m.id}/close-poll`)), "Опрос завершён")}>Завершить опрос</MenuItem>
           )}

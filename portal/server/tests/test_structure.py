@@ -1,0 +1,83 @@
+"""Группы и топики: название и эмодзи группы, закреп и удаление топиков, доводка схемы базы."""
+import sqlite3
+
+from sqlalchemy import create_engine, inspect
+
+from app import db
+from app.models import Attachment
+from app.storage import storage
+
+from .test_chats import main_group, people, topic_id
+from .test_features import png_bytes
+
+
+async def test_rename_group_and_icon(owner, make_client):
+    (a, ma), _, _ = await people(owner, make_client)
+    g = await main_group(a)
+    r = await owner.patch(f"/api/admin/groups/{g['id']}", json={"title": "Команда", "icon": "🏭"})
+    assert r.status_code == 200 and r.json()["icon"] == "🏭"
+    g2 = await main_group(a)
+    assert g2["title"] == "Команда" and g2["icon"] == "🏭"
+    assert (await a.patch(f"/api/admin/groups/{g['id']}", json={"title": "x"})).status_code == 403
+    assert (await owner.patch(f"/api/admin/groups/{g['id']}", json={"title": "   "})).status_code == 422
+
+
+async def test_pinned_topics_first_then_by_activity(owner, make_client):
+    (a, _), _, _ = await people(owner, make_client)
+    g = await main_group(a)
+    sales = await topic_id(a, g["id"], "Продажи")
+    sklad = await topic_id(a, g["id"], "Склад")
+    office = await topic_id(a, g["id"], "Офис")
+    await a.post(f"/api/chats/{g['id']}/messages", json={"topic_id": sklad, "text": "раньше"})
+    await a.post(f"/api/chats/{g['id']}/messages", json={"topic_id": sales, "text": "позже"})
+    order = [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]]
+    assert order.index(sales) < order.index(sklad) < order.index(office)   # свежие выше
+
+    r = await owner.patch(f"/api/admin/topics/{office}", json={"pinned": True})
+    assert r.json()["pinned"] is True
+    chat = (await a.get(f"/api/chats/{g['id']}")).json()
+    assert chat["topics"][0]["id"] == office and chat["topics"][0]["pinned"] and chat["can_manage"] is False
+    assert (await owner.get(f"/api/chats/{g['id']}")).json()["can_manage"] is True
+    assert (await a.patch(f"/api/admin/topics/{office}", json={"pinned": False})).status_code == 403
+    await owner.patch(f"/api/admin/topics/{office}", json={"pinned": False})
+    assert (await a.get(f"/api/chats/{g['id']}")).json()["topics"][0]["id"] != office
+
+
+async def test_delete_topic_with_files(owner, make_client):
+    (a, _), _, _ = await people(owner, make_client)
+    g = await main_group(a)
+    office = await topic_id(a, g["id"], "Офис")
+    r = await a.post(f"/api/chats/{g['id']}/media", data={"topic_id": str(office)}, files={"files": ("p.png", png_bytes(60, 60), "image/png")})
+    att = r.json()["attachments"][0]["id"]
+    async with db.Session() as s:
+        a_row = await s.get(Attachment, att)
+        path = storage.path(a_row.level, a_row.key)
+    assert path.exists()
+    assert (await a.delete(f"/api/admin/topics/{office}")).status_code == 403
+    assert (await owner.delete(f"/api/admin/topics/{office}")).status_code == 200
+    assert not path.exists()
+    assert office not in [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]]
+    async with db.Session() as s:
+        assert await s.get(Attachment, att) is None
+
+    r = await owner.post("/api/admin/groups", json={"title": "Маленькая", "level": 1})
+    only = (await owner.get(f"/api/chats/{r.json()['id']}")).json()["topics"][0]["id"]
+    assert (await owner.delete(f"/api/admin/topics/{only}")).status_code == 422
+
+
+def test_missing_columns_are_added(tmp_path):
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE chats (id INTEGER PRIMARY KEY, kind VARCHAR(16), key VARCHAR(64), title VARCHAR(120), "
+                "level INTEGER, position INTEGER, created_at DATETIME, last_message_at DATETIME)")
+    con.execute("INSERT INTO chats (id, kind, title, level, position) VALUES (1, 'group', 'Старая', 1, 0)")
+    con.commit()
+    con.close()
+    from app import models  # noqa: F401
+    engine = create_engine(f"sqlite:///{path}")
+    with engine.begin() as conn:
+        db._add_missing_columns(conn)
+    cols = {c["name"] for c in inspect(engine).get_columns("chats")}
+    assert "icon" in cols
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT title, icon FROM chats").fetchone() == ("Старая", None)

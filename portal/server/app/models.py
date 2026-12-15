@@ -156,6 +156,7 @@ class Chat(Base):
     kind: Mapped[str] = mapped_column(String(16), index=True)
     key: Mapped[str | None] = mapped_column(String(64), unique=True)  # группа из настроек / dm:1:2 / assistant:1:5
     title: Mapped[str] = mapped_column(String(120), default="")
+    icon: Mapped[str | None] = mapped_column(String(16))               # эмодзи группы
     level: Mapped[int] = mapped_column(Integer, default=1)          # группа: минимальный уровень участников
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
@@ -176,6 +177,7 @@ class Topic(Base):
     inbox_tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # приём: видят автор и эти теги
     assistant: Mapped[bool] = mapped_column(Boolean, default=False)     # здесь отвечает ИИ помощник
     loud: Mapped[bool] = mapped_column(Boolean, default=False)          # push у всех (оповещения)
+    pinned_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # закреплён администратором наверху
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
 
     chat: Mapped[Chat] = relationship(back_populates="topics")

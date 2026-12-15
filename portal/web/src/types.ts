@@ -34,6 +34,7 @@ export interface ChatSummary {
   id: number;
   kind: ChatKind;
   title: string;
+  icon?: string | null;
   level: number;
   peer: (UserBrief & { assistant_level?: number }) | { assistant_level: number } | null;
   unread: number;
@@ -47,6 +48,7 @@ export interface Topic {
   title: string;
   icon: string | null;
   dept: number | null;
+  pinned: boolean;
   last_message: { id: number; text: string; kind: string; created_at: string; sender: string | null } | null;
   unread: number;
   can_write: boolean;
@@ -59,6 +61,7 @@ export interface Topic {
 
 export interface ChatDetail extends ChatSummary {
   can_write: boolean | null;
+  can_manage?: boolean;
   push: boolean | null;
   topics: Topic[];
   members: number;

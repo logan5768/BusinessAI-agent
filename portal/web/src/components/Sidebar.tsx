@@ -16,7 +16,7 @@ export function chatAvatar(c: ChatSummary, size = 52) {
     return <Avatar id={`a${level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} locked={level > 1} />;
   }
   if (c.kind === "service") return <Avatar id="service" name="С" emoji="🔔" size={size} />;
-  if (c.kind === "group") return <Avatar id={`g${c.id}`} name={c.title} size={size} />;
+  if (c.kind === "group") return <Avatar id={`g${c.id}`} name={c.title} size={size} emoji={c.icon || undefined} />;
   const peer = c.peer && "id" in c.peer ? c.peer : null;
   const online = useStore.getState().online[peer?.id ?? -1];
   return <Avatar id={peer?.id ?? c.id} name={c.title} size={size} online={online} />;

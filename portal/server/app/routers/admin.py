@@ -189,13 +189,15 @@ async def groups(admin: User = Depends(require_admin), session: AsyncSession = D
         if c.level > 1 and admin.role != "owner" and admin.level < 2:
             continue
         ts = (await session.scalars(select(Topic).where(Topic.chat_id == c.id).order_by(Topic.position))).all()
-        out.append({"id": c.id, "title": c.title, "level": c.level, "topics": [chats.topic_payload(t) for t in ts]})
+        out.append({"id": c.id, "title": c.title, "icon": c.icon, "level": c.level,
+                    "topics": [chats.topic_payload(t) for t in ts]})
     return out
 
 
 class GroupForm(BaseModel):
     title: str
     level: int = Field(1, ge=1, le=2)
+    icon: str | None = None
 
 
 @router.post("/groups")
@@ -204,12 +206,35 @@ async def new_group(form: GroupForm, admin: User = Depends(require_admin),
     if admin.role != "owner":
         raise HTTPException(403, "Группы создаёт владелец")
     chat = await chats.create_group(session, form.title, form.level)
-    return {"id": chat.id, "title": chat.title, "level": chat.level}
+    if form.icon:
+        chat = await chats.update_group(session, chat, icon=form.icon)
+    return {"id": chat.id, "title": chat.title, "level": chat.level, "icon": chat.icon}
+
+
+class GroupPatch(BaseModel):
+    title: str | None = None
+    icon: str | None = None
+
+
+async def managed_group(session: AsyncSession, admin: User, chat_id: int):
+    from ..models import Chat
+    chat = await session.get(Chat, chat_id)
+    if chat is None or chat.kind != "group" or (chat.level > 1 and admin.level < 2 and admin.role != "owner"):
+        raise HTTPException(404, "Нет такой группы")
+    return chat
+
+
+@router.patch("/groups/{chat_id}")
+async def patch_group(chat_id: int, form: GroupPatch, admin: User = Depends(require_admin),
+                      session: AsyncSession = Depends(get_session)) -> dict:
+    chat = await chats.update_group(session, await managed_group(session, admin, chat_id), form.title, form.icon)
+    return {"id": chat.id, "title": chat.title, "level": chat.level, "icon": chat.icon}
 
 
 class TopicForm(BaseModel):
     title: str | None = None
     icon: str | None = None
+    pinned: bool | None = None
     write_tags: list[str] | None = None
     inbox_tags: list[str] | None = None
     assistant: bool | None = None
@@ -219,10 +244,7 @@ class TopicForm(BaseModel):
 @router.post("/groups/{chat_id}/topics")
 async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require_admin),
                     session: AsyncSession = Depends(get_session)) -> dict:
-    from ..models import Chat
-    chat = await session.get(Chat, chat_id)
-    if chat is None or chat.kind != "group":
-        raise HTTPException(404, "Нет такой группы")
+    chat = await managed_group(session, admin, chat_id)
     t = await chats.create_topic(session, chat, form.title or "", write_tags=form.write_tags or [],
                                  inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud),
                                  icon=form.icon)
@@ -236,5 +258,18 @@ async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(requ
     t = await session.get(Topic, topic_id)
     if t is None:
         raise HTTPException(404, "Нет такого топика")
+    await managed_group(session, admin, t.chat_id)
     t = await chats.update_topic(session, t, **form.model_dump())
     return chats.topic_payload(t)
+
+
+@router.delete("/topics/{topic_id}")
+async def remove_topic(topic_id: int, admin: User = Depends(require_admin),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    from ..models import Topic
+    t = await session.get(Topic, topic_id)
+    if t is None:
+        raise HTTPException(404, "Нет такого топика")
+    await managed_group(session, admin, t.chat_id)
+    await chats.delete_topic(session, t)
+    return {"ok": True}
