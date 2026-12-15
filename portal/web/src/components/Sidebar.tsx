@@ -11,8 +11,9 @@ import { Avatar, Modal, toast } from "./ui";
 export function chatAvatar(c: ChatSummary, size = 52) {
   const assistants = useStore.getState().company?.assistants || {};
   if (c.kind === "assistant" && c.peer && "assistant_level" in c.peer) {
-    const a = assistants[String(c.peer.assistant_level)];
-    return <Avatar id={`a${c.peer.assistant_level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} />;
+    const level = c.peer.assistant_level ?? 1;
+    const a = assistants[String(level)];
+    return <Avatar id={`a${level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} locked={level > 1} />;
   }
   if (c.kind === "service") return <Avatar id="service" name="С" emoji="🔔" size={size} />;
   if (c.kind === "group") return <Avatar id={`g${c.id}`} name={c.title} size={size} />;
@@ -31,7 +32,7 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
       <div className="body">
         <div className="line">
           <span className="name">
-            {c.kind === "group" && c.level > 1 && <Lock width={14} height={14} />}
+            {(c.kind === "group" || c.kind === "assistant") && c.level > 1 && <Lock width={14} height={14} />}
             {c.title}
           </span>
           <span className="meta">{listTime(lm?.created_at)}</span>

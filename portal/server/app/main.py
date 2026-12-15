@@ -64,7 +64,10 @@ if settings.web_dir.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> FileResponse:
+        # index.html и service worker всегда проверяются заново — иначе после обновления портала
+        # браузер может долго показывать старый интерфейс; файлы в /assets с хешем в имени не меняются
+        fresh = {"Cache-Control": "no-cache"}
         file = (settings.web_dir / path).resolve()
         if path and file.is_file() and settings.web_dir.resolve() in file.parents:
-            return FileResponse(file)
-        return FileResponse(settings.web_dir / "index.html")
+            return FileResponse(file, headers=fresh)
+        return FileResponse(settings.web_dir / "index.html", headers=fresh)

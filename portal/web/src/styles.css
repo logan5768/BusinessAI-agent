@@ -151,6 +151,9 @@ a { color: var(--accent); }
   background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c) 30%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 72%, #000) 100%);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 15%, transparent), 0 1px 3px rgba(0, 0, 0, 0.28);
 }
+.lock-badge { position: absolute; right: -2px; bottom: -2px; border-radius: 50%; background: #fff; color: #5b6b7c;
+  display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); padding: 3px; }
+.lock-badge svg { width: 100%; height: 100%; }
 .avatar .online { position: absolute; right: 0; bottom: 0; width: 26%; height: 26%; border-radius: 50%; background: #4fce5d; border: 2px solid var(--bg); }
 
 /* --- чат ---------------------------------------------------------------------- */

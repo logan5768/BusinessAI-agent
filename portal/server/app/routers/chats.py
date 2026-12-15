@@ -32,7 +32,7 @@ async def chat_title(session: AsyncSession, user: User, chat: Chat) -> tuple[str
     if chat.kind == "assistant":
         level = chat.level
         a = company.assistants.get(level)
-        return (f"{a.name} {a.emoji}".strip() if a else chat.title), {"assistant_level": level}
+        return (a.name if a else chat.title), {"assistant_level": level}
     return chat.title, None
 
 

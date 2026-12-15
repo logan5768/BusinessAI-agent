@@ -15,9 +15,9 @@ import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast } from "./ui";
 
 const EMPTY: Message[] = [];
 
-function topicIcon(t: Topic, size = 40) {
-  const emoji = useStore.getState().company?.assistants?.["1"]?.emoji;
-  return <TopicIcon topic={t} size={size} assistantEmoji={emoji} />;
+function topicIcon(t: Topic, size: number, level: number) {
+  const emoji = useStore.getState().company?.assistants?.[String(level)]?.emoji;
+  return <TopicIcon topic={t} size={size} assistantEmoji={emoji} level={level} />;
 }
 
 async function setPush(chatId: number, topicId: number | null, push: boolean) {
@@ -45,7 +45,7 @@ function TopicList({ chat }: { chat: ChatDetail }) {
           <div className="card-box">
             {chat.topics.map((t) => (
               <div key={t.id} className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)}>
-                {topicIcon(t, 44)}
+                {topicIcon(t, 44, chat.level)}
                 <div className="body">
                   <div className="line">
                     <span className="name">{t.title}{!t.push && <BellOff width={13} className="muted" />}</span>
@@ -124,7 +124,7 @@ function ForwardDialog({ msg, onClose }: { msg: Message; onClose: () => void }) 
       {group
         ? group.topics.filter((t) => t.can_write).map((t) => (
             <div key={t.id} className="row" style={{ margin: 0 }} onClick={() => send(group.id, t.id)}>
-              {topicIcon(t, 36)}<div className="body"><div className="name">{t.title}</div></div>
+              {topicIcon(t, 36, group.level)}<div className="body"><div className="name">{t.title}</div></div>
             </div>
           ))
         : chats.map((c) => (
@@ -329,7 +329,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
     <>
       <div className="header">
         <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>
-        {topic ? topicIcon(topic, 40) : chatAvatar(chat, 40)}
+        {topic ? topicIcon(topic, 40, chat.level) : chatAvatar(chat, 40)}
         <div className="title"><b>{topic ? topic.title : chat.title}</b><small className={nowTyping.length ? "active" : ""}>{subtitle}</small></div>
         {chat.kind !== "service" && (
           <button className="icon-btn" title={pushOn ? "Выключить уведомления" : "Включить уведомления"} onClick={() => setPush(chat.id, topicId, !pushOn)}>

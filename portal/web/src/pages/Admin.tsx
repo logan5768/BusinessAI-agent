@@ -345,7 +345,8 @@ function Groups() {
           <h4>{g.title}{g.level > 1 ? " · второй уровень" : ""}</h4>
           {g.topics.map((t) => (
             <div className="kv" key={t.id} style={{ cursor: "pointer" }} onClick={() => setEditing({ group: g, topic: t })}>
-              <TopicIcon topic={{ ...t, inbox: t.inbox_tags.length > 0 }} size={34} />
+              <TopicIcon topic={{ ...t, inbox: t.inbox_tags.length > 0 }} size={34} level={g.level}
+                         assistantEmoji={company?.assistants?.[String(g.level)]?.emoji} />
               <div className="body">{t.title}
                 <small>{[t.loud && "оповещения", t.assistant && "ИИ помощник", t.write_tags.length && `пишут: ${t.write_tags.join(", ")}`,
                   t.inbox_tags.length && `приём документов: ${t.inbox_tags.join(", ")}`].filter(Boolean).join(" · ") || "обычный топик"}</small>

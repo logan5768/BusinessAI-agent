@@ -3,14 +3,24 @@ import { create } from "zustand";
 
 import { colorFor, initials } from "../util";
 
-export function Avatar({ id, name, size = 48, online, emoji }: {
-  id: number | string; name: string; size?: number; online?: boolean; emoji?: string;
+const LockGlyph = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V7a5 5 0 0110 0v3h1a2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2v-8a2 2 0 012-2h1zm2 0h6V7a3 3 0 00-6 0v3z" /></svg>
+);
+
+/** Замочек второго уровня доступа на аватарке. */
+export const LockBadge = ({ size }: { size: number }) => (
+  <i className="lock-badge" style={{ width: Math.max(16, size * 0.36), height: Math.max(16, size * 0.36) }}><LockGlyph /></i>
+);
+
+export function Avatar({ id, name, size = 48, online, emoji, locked }: {
+  id: number | string; name: string; size?: number; online?: boolean; emoji?: string; locked?: boolean;
 }) {
   const style = { width: size, height: size, "--c": colorFor(id) } as CSSProperties;
   return (
     <div className={`avatar ${emoji ? "emoji-tile" : "solid"}`} style={style}>
       {emoji ? <span style={{ fontSize: size * 0.54 }}>{emoji}</span> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
       {online && <i className="online" />}
+      {locked && <LockBadge size={size} />}
     </div>
   );
 }
@@ -20,10 +30,14 @@ const DEPT_COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#00acc1", "#1e
 
 /** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи на мягком
  *  цветном фоне (или первая буква, если эмодзи нет). */
-export function TopicIcon({ topic, size = 40, assistantEmoji }: {
+export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
   topic: { id: number; title: string; icon?: string | null; dept?: number | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
-  size?: number; assistantEmoji?: string;
+  size?: number; assistantEmoji?: string; level?: number;
 }) {
+  if (topic.assistant) {
+    // в топике-помощнике отвечает помощник уровня группы — у топика его аватарка
+    return <Avatar id={`a${level}`} name={topic.title} size={size} emoji={assistantEmoji || "🤖"} locked={level > 1} />;
+  }
   if (topic.dept !== null && topic.dept !== undefined) {
     const dot = { width: size * 0.38, height: size * 0.38, "--c": DEPT_COLORS[topic.dept % DEPT_COLORS.length] } as CSSProperties;
     return (
