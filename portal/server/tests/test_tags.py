@@ -57,3 +57,20 @@ async def test_rename_own_assistant_chat(owner, make_client):
     assert (await a.patch(f"/api/chats/{g['id']}/look", json={"title": "x"})).status_code == 403
     r = await a.patch(f"/api/chats/{kot['id']}/look", json={"title": "", "icon": ""})
     assert r.json()["title"] == "Кот ИИ" and r.json()["icon"] is None
+
+
+async def test_hide_private_chat_for_myself(owner, make_client):
+    (a, ma), (b, mb), _ = await people(owner, make_client)
+    dm = (await a.post(f"/api/dm/{mb['id']}")).json()["chat_id"]
+    await a.post(f"/api/chats/{dm}/messages", json={"text": "Привет"})
+    ids = lambda c: [x["id"] for x in c.json()]   # noqa: E731
+    assert (await a.post(f"/api/chats/{dm}/hide")).status_code == 200
+    assert dm not in ids(await a.get("/api/chats"))
+    assert dm in ids(await b.get("/api/chats"))                     # у собеседника переписка осталась
+    await b.post(f"/api/chats/{dm}/messages", json={"text": "Ответ"})
+    assert dm in ids(await a.get("/api/chats"))                     # новое сообщение вернуло её
+    await a.post(f"/api/chats/{dm}/hide")
+    assert (await a.post(f"/api/dm/{mb['id']}")).json()["chat_id"] == dm
+    assert dm in ids(await a.get("/api/chats"))                     # открыл снова — вернулась
+    g = await main_group(a)
+    assert (await a.post(f"/api/chats/{g['id']}/hide")).status_code == 422

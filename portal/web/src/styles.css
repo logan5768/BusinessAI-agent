@@ -482,3 +482,11 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
   background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c) 30%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 72%, #000) 100%);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 .ev-add-plus svg { stroke-width: 3; }
+/* крестик «скрыть переписку» — прямо на строке личного чата */
+.row-x { display: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--bg-hover); color: var(--text2);
+  place-items: center; flex-shrink: 0; padding: 0; cursor: pointer; }
+.row-x:hover { background: var(--danger); color: #fff; }
+.row:hover .row-x { display: grid; }
+@media (hover: hover) { .row:hover .line .meta:has(+ .row-x) { display: none; } }
+@media (hover: none) { .row-x { display: grid; background: none; } }
+.row.active .row-x { background: rgba(255, 255, 255, 0.2); color: #fff; }

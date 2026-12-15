@@ -32,8 +32,8 @@ async def test_demo_seed_and_login(make_client, monkeypatch):
     group = next(x for x in chats if x["kind"] == "group")
     topics = (await c.get(f"/api/chats/{group['id']}")).json()["topics"]
     assert topics[0]["title"] == "Оповещения" and topics[0]["pinned"]
-    sales = next(t for t in topics if t["title"] == "Продажи")
-    msgs = (await c.get(f"/api/chats/{group['id']}/messages", params={"topic_id": sales["id"]})).json()["messages"]
+    work = next(t for t in topics if t["title"] == "Производство")
+    msgs = (await c.get(f"/api/chats/{group['id']}/messages", params={"topic_id": work["id"]})).json()["messages"]
     kinds = {a["kind"] for m in msgs for a in m["attachments"]}
     assert {"photo", "file"} <= kinds
     assert (await c.post("/api/demo/login/999999")).status_code == 404

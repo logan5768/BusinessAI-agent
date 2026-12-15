@@ -28,6 +28,17 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
   const nav = useNavigate();
   useStore((s) => s.online); // перерисовка при смене «в сети»
   const lm = c.last_message;
+  async function hide(e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      await api.post(`/api/chats/${c.id}/hide`);
+      await useStore.getState().loadChats();
+      if (active) nav("/");
+      toast("Переписка скрыта у вас. Вернётся, когда придёт новое сообщение");
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  }
   return (
     <div className={`row ${active ? "active" : ""}`} onClick={() => nav(`/chat/${c.id}`)}>
       {chatAvatar(c)}
@@ -39,6 +50,7 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
             {c.kind === "dm" && c.peer && "id" in c.peer ? <UserTags department={c.peer.department} tags={c.peer.tags} small /> : null}
           </span>
           <span className="meta">{listTime(lm?.created_at)}</span>
+          {c.kind === "dm" && <button className="row-x" title="Скрыть переписку у себя" onClick={hide}><Close width={14} /></button>}
         </div>
         <div className="line">
           <span className="sub">

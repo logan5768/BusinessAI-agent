@@ -66,9 +66,11 @@ def sort_key(item: tuple[Chat, dict]):
 
 @router.get("/chats")
 async def list_chats(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)) -> list:
-    chats = (await session.scalars(
-        select(Chat).options(selectinload(Chat.topics)).join(ChatMember, ChatMember.chat_id == Chat.id)
+    rows = (await session.execute(
+        select(Chat, ChatMember.hidden_at).options(selectinload(Chat.topics)).join(ChatMember, ChatMember.chat_id == Chat.id)
         .where(ChatMember.user_id == user.id))).all()
+    # скрытый у себя личный чат возвращается, когда в нём появляется новое сообщение
+    chats = [c for c, hidden in rows if hidden is None or (c.last_message_at and c.last_message_at > hidden)]
     items = [(c, await chat_summary(session, user, c)) for c in chats]
     # служебный чат показываем, только если в нём что-то есть
     items = [(c, s) for c, s in items if c.kind != "service" or s["last_message"]]
@@ -257,8 +259,23 @@ async def open_dm(user_id: int, user: User = Depends(current_user), session: Asy
     if other is None or other.blocked or other.assistant_level is not None or other.id == user.id:
         raise HTTPException(404, "Нет такого сотрудника")
     chat = await C.dm_chat(session, user, other)
+    m = await session.get(ChatMember, (chat.id, user.id))
+    if m is not None:
+        m.hidden_at = None          # открыли снова из списка сотрудников — переписка вернулась
     await session.commit()
     return {"chat_id": chat.id}
+
+
+@router.post("/chats/{chat_id}/hide")
+async def hide_chat(chat_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)) -> dict:
+    """Скрыть личную переписку у себя. У собеседника ничего не меняется; новое сообщение вернёт её в список."""
+    chat = await C.membership(session, user, chat_id)
+    if chat.kind != "dm":
+        raise HTTPException(422, "Скрыть можно только личную переписку")
+    m = await session.get(ChatMember, (chat.id, user.id))
+    m.hidden_at = now()
+    await session.commit()
+    return {"ok": True}
 
 
 # --- WebSocket ---------------------------------------------------------------------------------

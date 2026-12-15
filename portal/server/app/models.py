@@ -191,6 +191,7 @@ class ChatMember(Base):
     chat_id: Mapped[int] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     joined_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    hidden_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # личный чат скрыт у себя (до нового сообщения)
 
 
 class ReadState(Base):
