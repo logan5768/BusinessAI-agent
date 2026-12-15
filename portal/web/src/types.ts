@@ -47,6 +47,7 @@ export interface Topic {
   title: string;
   icon: string | null;
   dept: number | null;
+  last_message: { id: number; text: string; kind: string; created_at: string; sender: string | null } | null;
   unread: number;
   can_write: boolean;
   inbox: boolean;

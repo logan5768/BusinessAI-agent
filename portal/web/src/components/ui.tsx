@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 
 import { colorFor, initials } from "../util";
@@ -6,10 +6,11 @@ import { colorFor, initials } from "../util";
 export function Avatar({ id, name, size = 48, online, emoji }: {
   id: number | string; name: string; size?: number; online?: boolean; emoji?: string;
 }) {
+  const style = { width: size, height: size, "--c": colorFor(id) } as CSSProperties;
   return (
-    <div className="avatar" style={{ width: size, height: size, background: colorFor(id), fontSize: size * (emoji ? 0.5 : 0.38) }}>
-      {emoji || initials(name)}
-      {online && <span className="online" />}
+    <div className={`avatar ${emoji ? "emoji-tile" : "solid"}`} style={style}>
+      {emoji ? <span style={{ fontSize: size * 0.54 }}>{emoji}</span> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
+      {online && <i className="online" />}
     </div>
   );
 }
@@ -24,17 +25,18 @@ export function TopicIcon({ topic, size = 40, assistantEmoji }: {
   size?: number; assistantEmoji?: string;
 }) {
   if (topic.dept !== null && topic.dept !== undefined) {
+    const dot = { width: size * 0.38, height: size * 0.38, "--c": DEPT_COLORS[topic.dept % DEPT_COLORS.length] } as CSSProperties;
     return (
       <div className="topic-icon" style={{ width: size, height: size }}>
-        <i className="dept-dot" style={{ width: size * 0.36, height: size * 0.36, background: DEPT_COLORS[topic.dept % DEPT_COLORS.length] }} />
+        <i className="dept-dot" style={dot} />
       </div>
     );
   }
-  const color = colorFor(topic.id * 7 + 3);
   const emoji = topic.icon || (topic.loud ? "📢" : topic.inbox ? "📥" : topic.assistant ? assistantEmoji || "🤖" : "");
+  const style = { width: size, height: size, "--c": colorFor(topic.id * 7 + 3) } as CSSProperties;
   return (
-    <div className="topic-icon" style={{ width: size, height: size, background: emoji ? `${color}2e` : color }}>
-      {emoji ? <span style={{ fontSize: size * 0.52 }}>{emoji}</span>
+    <div className={`topic-icon tile ${emoji ? "" : "solid"}`} style={style}>
+      {emoji ? <span style={{ fontSize: size * 0.5 }}>{emoji}</span>
         : <b style={{ fontSize: size * 0.42 }}>{(topic.title.trim()[0] || "#").toUpperCase()}</b>}
     </div>
   );

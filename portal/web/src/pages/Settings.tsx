@@ -45,7 +45,7 @@ export default function SettingsPage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [push, setPushOn] = useState(false);
   const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem("theme") || "auto"; } catch { return "auto"; }
+    try { return localStorage.getItem("theme") || "light"; } catch { return "light"; }
   });
 
   const loadDevices = () => api.get<Device[]>("/api/devices").then(setDevices).catch(() => {});
@@ -113,7 +113,7 @@ export default function SettingsPage() {
             <div className="kv">
               <div className="body">Тема</div>
               <div className="chips">
-                {[["auto", "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]].map(([v, l]) => (
+                {[["light", "Светлая"], ["dark", "Тёмная"], ["auto", "Как в системе"]].map(([v, l]) => (
                   <button key={v} className={`chip ${theme === v ? "on" : ""}`} onClick={() => chooseTheme(v)}>{l}</button>
                 ))}
               </div>

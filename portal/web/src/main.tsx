@@ -5,9 +5,9 @@ import App from "./App";
 import "./styles.css";
 
 function applyTheme() {
-  let theme = "auto";
+  let theme = "light";
   try {
-    theme = localStorage.getItem("theme") || "auto";
+    theme = localStorage.getItem("theme") || "light";
   } catch {
     /* хранилище недоступно */
   }

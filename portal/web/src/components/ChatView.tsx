@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, qs } from "../api";
 import { key, useStore } from "../store";
 import type { Attachment, ChatDetail, ChatSummary, Message, Topic, UserBrief } from "../types";
-import { dayLabel, lastSeen, plural, preview, sameDay } from "../util";
+import { dayLabel, lastSeen, listTime, plural, preview, sameDay } from "../util";
 import { chatAvatar } from "./Sidebar";
 import Composer from "./Composer";
 import {
@@ -47,13 +47,20 @@ function TopicList({ chat }: { chat: ChatDetail }) {
               <div key={t.id} className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)}>
                 {topicIcon(t, 44)}
                 <div className="body">
-                  <div className="line"><span className="name">{t.title}</span>{!t.push && <BellOff width={14} className="muted" />}</div>
-                  <div className="sub">
-                    {t.loud ? "Оповещения" : t.inbox ? "Приём документов: сообщения видите только вы и получатели"
-                      : t.assistant ? "Здесь отвечает ИИ помощник" : !t.can_write ? "Только чтение" : "Обсуждение"}
+                  <div className="line">
+                    <span className="name">{t.title}{!t.push && <BellOff width={13} className="muted" />}</span>
+                    {t.last_message && <span className="meta">{listTime(t.last_message.created_at)}</span>}
                   </div>
+                  {t.last_message && (
+                    <div className="line">
+                      <span className="sub">
+                        {t.last_message.sender ? <b className="sub-sender">{t.last_message.sender}: </b> : null}
+                        {preview(t.last_message.kind, t.last_message.text)}
+                      </span>
+                    </div>
+                  )}
                 </div>
-                {t.unread > 0 && <span className={`badge ${t.push ? "" : "muted"}`}>{t.unread}</span>}
+                {t.unread > 0 && <span className={`badge ${t.push ? "" : "quiet"}`}>{t.unread}</span>}
               </div>
             ))}
           </div>

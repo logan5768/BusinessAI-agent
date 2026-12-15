@@ -356,6 +356,19 @@ async def peer_read_id(session: AsyncSession, chat: Chat, user: User) -> int:
     return max(rows, default=0)
 
 
+async def topic_last_message(session: AsyncSession, user: User, topic: Topic) -> Message | None:
+    q = select(Message).where(Message.topic_id == topic.id, Message.deleted_at.is_(None))
+    f = inbox_filter(user, topic)
+    if f is not None:
+        q = q.where(f)
+    return await session.scalar(q.order_by(Message.id.desc()).limit(1))
+
+
+def short_preview(m: Message, sender: User | None) -> dict:
+    return {"id": m.id, "text": (m.text or "")[:120], "kind": m.kind, "created_at": m.created_at,
+            "sender": sender.first_name if sender else None}
+
+
 async def last_message(session: AsyncSession, user: User, chat: Chat) -> Message | None:
     q = select(Message).where(Message.chat_id == chat.id, Message.deleted_at.is_(None))
     if chat.kind == "group":

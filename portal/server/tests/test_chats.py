@@ -112,6 +112,11 @@ async def test_documents_inbox_privacy(owner, make_client, events):
     assert [m["text"] for m in (await texts(d)).json()["messages"]] == ["Мой больничный"]
     assert (await main_group(b))["unread"] == 0
     assert (await main_group(d))["unread"] == 1
+    last = lambda c: c.get(f"/api/chats/{chat['id']}")  # noqa: E731 — подпись топика: последнее сообщение
+    docs_topic = lambda r: next(t for t in r.json()["topics"] if t["id"] == docs)  # noqa: E731
+    assert docs_topic(await last(b))["last_message"] is None
+    assert docs_topic(await last(d))["last_message"]["text"] == "Мой больничный"
+    assert docs_topic(await last(d))["last_message"]["sender"] == "Иван"
 
     # получатель отвечает — видит автор, не видят другие
     await d.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": docs, "text": "Получила", "reply_to_id": msg["id"]})

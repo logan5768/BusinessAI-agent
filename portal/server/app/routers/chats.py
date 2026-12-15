@@ -83,8 +83,12 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
     out = await chat_summary(session, user, chat)
     out["can_write"] = C.can_write(user, chat, None) if chat.kind != "group" else None
     out["push"] = await push.effective_push(session, user, chat, None) if chat.kind != "group" else None
+    async def last(t: Topic) -> dict | None:
+        m = await C.topic_last_message(session, user, t)
+        return C.short_preview(m, await session.get(User, m.sender_id) if m and m.sender_id else None) if m else None
+
     out["topics"] = [{
-        "id": t.id, "title": t.title, "icon": t.icon, "dept": C.dept_index(t.title),
+        "id": t.id, "title": t.title, "icon": t.icon, "dept": C.dept_index(t.title), "last_message": await last(t),
         "unread": await C.unread_count(session, user, chat, t),
         "can_write": C.can_write(user, chat, t), "inbox": bool(t.inbox_tags), "assistant": t.assistant,
         "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
