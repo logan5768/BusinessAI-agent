@@ -295,3 +295,25 @@ async def search(q: str, chat_id: int | None = None, limit: int = 50, user: User
     msgs = (await session.scalars(select(Message).where(and_(*conds))
                                   .order_by(Message.id.desc()).limit(max(1, min(limit, 100))))).all()
     return await C.messages_payload(session, list(msgs), user.id)
+
+
+# --- кнопки под сообщениями ИИ помощника --------------------------------------------------------
+
+class ButtonForm(BaseModel):
+    data: str = Field(..., max_length=200)
+
+
+@router.post("/messages/{message_id}/button")
+async def press_button(message_id: int, form: ButtonForm, user: User = Depends(current_user),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    """Нажатие уходит помощнику, который написал сообщение: он сам решает, что делать."""
+    from .. import assistant as A
+    msg, _, _ = await visible_message(session, user, message_id)
+    sender = await session.get(User, msg.sender_id) if msg.sender_id else None
+    if sender is None or sender.assistant_level is None or not msg.buttons:
+        raise HTTPException(404, "У сообщения нет кнопок")
+    if not any(b.get("data") == form.data for row in msg.buttons for b in row):
+        raise HTTPException(422, "Нет такой кнопки")
+    await A.enqueue(session, sender.assistant_level, "button",
+                    {"message_id": msg.id, "data": form.data, "user_id": user.id})
+    return {"ok": True}

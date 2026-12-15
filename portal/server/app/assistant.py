@@ -1,0 +1,160 @@
+"""Очередь задач ИИ помощников и правила их доступа по уровню.
+
+Помощник уровня L получает:
+  task   — сообщения в своём чате с сотрудником и в топиках-«помощниках» групп уровня L;
+  button — нажатия кнопок под своими сообщениями;
+  file   — новые файлы из групп своего уровня, чтобы сложить их в свой «домик»:
+           уровень 1 — группы первого уровня (кроме топиков приёма документов);
+           уровень 2 — группы второго уровня и топики приёма документов.
+Личные чаты сотрудников помощникам не видны никогда.
+"""
+
+import asyncio
+from collections import defaultdict
+from datetime import timedelta
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from . import chats as C
+from .media import attachment_payload
+from .models import AssistantTask, Attachment, Chat, Message, Topic, User, now
+
+RETRY_AFTER = timedelta(minutes=10)   # задача, взятая и не закрытая, выдаётся снова
+_wakeup: dict[int, asyncio.Event] = defaultdict(asyncio.Event)
+
+
+# --- правила доступа --------------------------------------------------------------------
+
+def chat_level(chat: Chat) -> int | None:
+    if chat.kind == "assistant":
+        return int(chat.key.split(":")[1])
+    if chat.kind == "group":
+        return chat.level
+    return None   # личные и служебные чаты помощникам недоступны
+
+
+def group_readable(level: int, chat: Chat, topic: Topic | None) -> bool:
+    """Помощник читает группы до своего уровня; приём документов — только второй уровень."""
+    if chat.kind != "group" or chat.level > level:
+        return False
+    return not (topic is not None and topic.inbox_tags and level < 2)
+
+
+def own_assistant_chat(level: int, chat: Chat) -> bool:
+    return chat.kind == "assistant" and chat_level(chat) == level
+
+
+def task_level(chat: Chat, topic: Topic | None) -> int | None:
+    if chat.kind == "assistant":
+        return chat_level(chat)
+    if chat.kind == "group" and topic is not None and topic.assistant:
+        return chat.level
+    return None
+
+
+def file_level(chat: Chat, topic: Topic | None) -> int | None:
+    if chat.kind != "group":
+        return None
+    return 2 if chat.level >= 2 or (topic is not None and topic.inbox_tags) else 1
+
+
+# --- очередь ------------------------------------------------------------------------------
+
+async def enqueue(session: AsyncSession, level: int, kind: str, payload: dict) -> AssistantTask:
+    task = AssistantTask(level=level, kind=kind, payload=payload)
+    session.add(task)
+    await session.commit()
+    _wakeup[level].set()
+    return task
+
+
+async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Topic | None) -> None:
+    """Обработчик новых сообщений: задачи помощнику и файлы для его домика."""
+    if msg.sender_id is None or msg.kind == "service":
+        return
+    sender = await session.get(User, msg.sender_id)
+    if sender is None or sender.assistant_level is not None:
+        return
+    level = task_level(chat, topic)
+    if level is not None and await C.assistant_user(session, level) is not None:
+        await enqueue(session, level, "task", {"message_id": msg.id})
+    flevel = file_level(chat, topic)
+    if flevel is not None:
+        atts = (await session.scalars(select(Attachment.id).where(Attachment.message_id == msg.id))).all()
+        for att_id in atts:
+            await enqueue(session, flevel, "file", {"attachment_id": att_id})
+
+
+C.message_hooks.append(on_message)
+
+
+async def take(session: AsyncSession, level: int, timeout: float) -> list[AssistantTask]:
+    """Новые задачи уровня; если их нет — ждём до timeout секунд (long polling)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.0, min(timeout, 55))
+    while True:
+        _wakeup[level].clear()
+        stale = now() - RETRY_AFTER
+        rows = (await session.scalars(
+            select(AssistantTask).where(
+                AssistantTask.level == level,
+                or_(AssistantTask.status == "new",
+                    (AssistantTask.status == "taken") & (AssistantTask.taken_at < stale)))
+            .order_by(AssistantTask.id).limit(20))).all()
+        remaining = deadline - loop.time()
+        if rows or remaining <= 0:
+            break
+        try:
+            await asyncio.wait_for(_wakeup[level].wait(), remaining)
+        except TimeoutError:
+            pass
+        session.expire_all()
+    for t in rows:
+        t.status, t.taken_at = "taken", now()
+    await session.commit()
+    return list(rows)
+
+
+# --- что получает помощник ------------------------------------------------------------------
+
+def person(u: User) -> dict:
+    return {"id": u.id, "name": u.full_name, "first_name": u.first_name, "department": u.department,
+            "tags": u.tags, "level": u.level, "role": u.role}
+
+
+def place(chat: Chat, topic: Topic | None) -> dict:
+    return {"chat": {"id": chat.id, "kind": chat.kind, "title": chat.title, "level": chat.level},
+            "topic": {"id": topic.id, "title": topic.title, "inbox": bool(topic.inbox_tags),
+                      "assistant": topic.assistant} if topic else None}
+
+
+async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | None:
+    """Полные данные задачи. None — задача устарела (сообщение удалено)."""
+    p = task.payload
+    if task.kind in ("task", "button"):
+        msg = await session.get(Message, p["message_id"])
+        if msg is None or msg.deleted_at is not None:
+            return None
+        chat = await session.get(Chat, msg.chat_id)
+        topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
+        who = await session.get(User, p.get("user_id") or msg.sender_id)
+        if chat is None or who is None:
+            return None
+        out = {"id": task.id, "kind": task.kind, **place(chat, topic), "requester": person(who),
+               "message": (await C.messages_payload(session, [msg]))[0]}
+        if task.kind == "button":
+            out["data"] = p.get("data", "")
+        return out
+    if task.kind == "file":
+        att = await session.get(Attachment, p["attachment_id"])
+        msg = await session.get(Message, att.message_id) if att and att.message_id else None
+        if msg is None or msg.deleted_at is not None:
+            return None
+        chat = await session.get(Chat, msg.chat_id)
+        topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
+        sender = await session.get(User, msg.sender_id) if msg.sender_id else None
+        return {"id": task.id, "kind": "file", **place(chat, topic), "attachment": attachment_payload(att),
+                "message": {"id": msg.id, "text": msg.text, "created_at": msg.created_at,
+                            "sender": sender.full_name if sender else ""}}
+    return None

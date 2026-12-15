@@ -264,3 +264,17 @@ class Pin(Base):
     topic_id: Mapped[int] = mapped_column(Integer, default=0)
     pinned_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+
+class AssistantTask(Base):
+    """Задача для ИИ помощника своего уровня: сообщение ему (task), нажатие кнопки (button),
+    новый файл в чатах его уровня для домика (file). Помощник забирает задачи сам."""
+    __tablename__ = "assistant_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    level: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)   # new | taken | done
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+    taken_at: Mapped[datetime | None] = mapped_column(TZDateTime())

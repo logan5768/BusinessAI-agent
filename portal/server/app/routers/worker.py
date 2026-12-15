@@ -1,0 +1,345 @@
+"""API для ИИ помощников. Каждый помощник входит своим токеном (ASSISTANT_TOKEN_1 / _2),
+и сервер на каждом запросе проверяет его уровень: помощник первого уровня физически не получит
+группы второго уровня, топики приёма документов и файлы из них. Личные чаты сотрудников
+недоступны обоим помощникам."""
+
+import hmac
+from dataclasses import dataclass
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import assistant as A
+from .. import chats as C
+from ..company import company
+from ..db import get_session
+from ..hub import hub
+from ..models import AssistantTask, Attachment, Chat, Message, Topic, User, now
+from ..settings import settings
+from ..storage import storage
+
+router = APIRouter(prefix="/api/worker", tags=["worker"])
+
+
+@dataclass
+class Worker:
+    level: int
+    user: User
+
+
+async def worker(request: Request, session: AsyncSession = Depends(get_session)) -> Worker:
+    token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    for level, expected in settings.assistant_tokens.items():
+        if token and hmac.compare_digest(token, expected):
+            user = await C.assistant_user(session, level)
+            if user is None:
+                break
+            return Worker(level, user)
+    raise HTTPException(401, "bad assistant token")
+
+
+# --- задачи ---------------------------------------------------------------------------------
+
+@router.get("/tasks")
+async def tasks(timeout: float = 25, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    out = []
+    for t in await A.take(session, w.level, timeout):
+        payload = await A.task_payload(session, t)
+        if payload is None:
+            t.status = "done"
+        else:
+            out.append(payload)
+    await session.commit()
+    return out
+
+
+@router.post("/tasks/{task_id}/done")
+async def task_done(task_id: int, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    t = await session.get(AssistantTask, task_id)
+    if t is None or t.level != w.level:
+        raise HTTPException(404, "Нет такой задачи")
+    t.status = "done"
+    await session.commit()
+    return {"ok": True}
+
+
+@router.get("/info")
+async def info(w: Worker = Depends(worker)) -> dict:
+    a = company.assistants.get(w.level)
+    return {"level": w.level, "company": company.name, "name": a.name if a else w.user.first_name,
+            "emoji": a.emoji if a else "", "departments": list(company.departments),
+            "special_tags": list(company.special_tags), "assistant_user_id": w.user.id}
+
+
+# --- чтение групп -----------------------------------------------------------------------------
+
+async def readable(session: AsyncSession, w: Worker, chat_id: int, topic_id: int | None) -> tuple[Chat, Topic | None]:
+    chat = await session.get(Chat, chat_id)
+    topic = await session.get(Topic, topic_id) if topic_id else None
+    if chat is None or (topic is not None and topic.chat_id != chat.id) or not A.group_readable(w.level, chat, topic):
+        raise HTTPException(404, "Нет такой группы или топика")
+    return chat, topic
+
+
+async def allowed_topics(session: AsyncSession, w: Worker) -> list[tuple[Chat, Topic]]:
+    rows = (await session.execute(select(Chat, Topic).join(Topic, Topic.chat_id == Chat.id)
+                                  .where(Chat.kind == "group").order_by(Chat.level, Chat.position, Topic.position))).all()
+    return [(c, t) for c, t in rows if A.group_readable(w.level, c, t)]
+
+
+@router.get("/topics")
+async def topics(w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    groups: dict[int, dict] = {}
+    for c, t in await allowed_topics(session, w):
+        g = groups.setdefault(c.id, {"id": c.id, "title": c.title, "level": c.level, "topics": []})
+        g["topics"].append(C.topic_payload(t))
+    return list(groups.values())
+
+
+def brief(m: Message, users: dict[int, User]) -> dict:
+    u = users.get(m.sender_id)
+    return {"id": m.id, "chat_id": m.chat_id, "topic_id": m.topic_id, "kind": m.kind, "text": m.text,
+            "sender": u.full_name if u else "", "department": u.department if u else None,
+            "reply_to_id": m.reply_to_id, "created_at": m.created_at}
+
+
+async def briefs(session: AsyncSession, msgs) -> list[dict]:
+    users = await C.names(session, {m.sender_id for m in msgs})
+    atts: dict[int, list] = {}
+    if msgs:
+        for a in (await session.scalars(select(Attachment).where(Attachment.message_id.in_([m.id for m in msgs])))).all():
+            atts.setdefault(a.message_id, []).append({"id": a.id, "kind": a.kind, "filename": a.filename})
+    return [brief(m, users) | {"attachments": atts.get(m.id, [])} for m in msgs]
+
+
+@router.get("/messages")
+async def messages(chat_id: int, topic_id: int | None = None, limit: int = 50, before_id: int | None = None,
+                   w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    chat, topic = await readable(session, w, chat_id, topic_id)
+    conds = [Message.chat_id == chat.id, Message.deleted_at.is_(None)]
+    if topic is not None:
+        conds.append(Message.topic_id == topic.id)
+    else:
+        hidden = [t.id for c, t in await _all_topics(session, chat) if not A.group_readable(w.level, c, t)]
+        if hidden:
+            conds.append(Message.topic_id.not_in(hidden))
+    if before_id:
+        conds.append(Message.id < before_id)
+    msgs = (await session.scalars(select(Message).where(and_(*conds)).order_by(Message.id.desc())
+                                  .limit(max(1, min(limit, 200))))).all()
+    return await briefs(session, list(reversed(msgs)))
+
+
+async def _all_topics(session: AsyncSession, chat: Chat):
+    return [(chat, t) for t in (await session.scalars(select(Topic).where(Topic.chat_id == chat.id))).all()]
+
+
+@router.get("/search")
+async def search(q: str, limit: int = 30, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    q = " ".join(q.split())
+    if len(q) < 2:
+        return []
+    allowed = await allowed_topics(session, w)
+    topic_ids = [t.id for _, t in allowed]
+    if not topic_ids:
+        return []
+    conds = [Message.topic_id.in_(topic_ids), Message.deleted_at.is_(None), Message.kind != "service"]
+    if session.bind.dialect.name == "postgresql":
+        from sqlalchemy import func
+        conds.append(func.to_tsvector("russian", Message.text).op("@@")(func.plainto_tsquery("russian", q)))
+    else:
+        conds.append(Message.text.contains(q))
+    msgs = (await session.scalars(select(Message).where(and_(*conds)).order_by(Message.id.desc())
+                                  .limit(max(1, min(limit, 100))))).all()
+    return await briefs(session, list(msgs))
+
+
+@router.get("/employees")
+async def employees(w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    rows = (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False))
+                                  .order_by(User.department, User.last_name))).all()
+    return [{"id": u.id, "name": u.full_name, "department": u.department, "tags": u.tags,
+             **({"level": u.level, "role": u.role} if w.level >= 2 else {})} for u in rows]
+
+
+# --- файлы ------------------------------------------------------------------------------------
+
+@router.get("/files/{attachment_id}")
+async def file(attachment_id: int, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> FileResponse:
+    att = await session.get(Attachment, attachment_id)
+    msg = await session.get(Message, att.message_id) if att and att.message_id else None
+    if msg is None or msg.deleted_at is not None:
+        raise HTTPException(404, "Нет такого файла")
+    chat = await session.get(Chat, msg.chat_id)
+    topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
+    if not (A.group_readable(w.level, chat, topic) or A.own_assistant_chat(w.level, chat)):
+        raise HTTPException(404, "Нет такого файла")
+    return FileResponse(storage.path(att.level, att.key), media_type=att.mime, filename=att.filename)
+
+
+# --- действия -----------------------------------------------------------------------------------
+
+async def writable(session: AsyncSession, w: Worker, chat_id: int, topic_id: int | None) -> tuple[Chat, Topic | None]:
+    chat = await session.get(Chat, chat_id)
+    if chat is None:
+        raise HTTPException(404, "Нет такого чата")
+    if A.own_assistant_chat(w.level, chat):
+        return chat, None
+    topic = await C.get_topic(session, chat, topic_id) if chat.kind == "group" else None
+    if not A.group_readable(w.level, chat, topic):
+        raise HTTPException(404, "Нет такого чата")
+    return chat, topic
+
+
+class Post(BaseModel):
+    chat_id: int
+    topic_id: int | None = None
+    text: str = Field(..., min_length=1, max_length=C.MAX_TEXT)
+    reply_to_id: int | None = None
+    buttons: list[list[dict]] | None = None
+
+
+def clean_buttons(buttons) -> list | None:
+    if not buttons:
+        return None
+    out = []
+    for row in buttons[:6]:
+        r = [{k: str(v)[:200] for k, v in b.items() if k in ("text", "data", "url")} for b in row[:4]
+             if b.get("text") and (b.get("data") or str(b.get("url", "")).startswith("https://"))]
+        if r:
+            out.append(r)
+    return out or None
+
+
+@router.post("/messages")
+async def post(form: Post, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    chat, topic = await writable(session, w, form.chat_id, form.topic_id)
+    msg = await C.send_message(session, w.user, chat, topic, text=form.text, reply_to_id=form.reply_to_id,
+                               buttons=clean_buttons(form.buttons), check=False)
+    return {"id": msg.id}
+
+
+class Patch(BaseModel):
+    text: str | None = Field(None, max_length=C.MAX_TEXT)
+    buttons: list[list[dict]] | None = None
+    clear_buttons: bool = False
+
+
+async def own(session: AsyncSession, w: Worker, message_id: int) -> tuple[Message, Chat, Topic | None]:
+    msg = await session.get(Message, message_id)
+    if msg is None or msg.deleted_at is not None:
+        raise HTTPException(404, "Нет такого сообщения")
+    chat = await session.get(Chat, msg.chat_id)
+    topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
+    return msg, chat, topic
+
+
+@router.patch("/messages/{message_id}")
+async def patch(message_id: int, form: Patch, w: Worker = Depends(worker),
+                session: AsyncSession = Depends(get_session)) -> dict:
+    msg, chat, topic = await own(session, w, message_id)
+    if msg.sender_id != w.user.id:
+        raise HTTPException(403, "Можно менять только свои сообщения")
+    if form.text is not None and form.text.strip():
+        if form.text.strip() != msg.text:
+            msg.text = form.text.strip()
+    if form.clear_buttons:
+        msg.buttons = None
+    elif form.buttons is not None:
+        msg.buttons = clean_buttons(form.buttons)
+    await session.commit()
+    await C.broadcast(session, chat, topic, msg, "message_updated")
+    return {"ok": True}
+
+
+@router.delete("/messages/{message_id}")
+async def delete(message_id: int, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Свои сообщения и задачи, адресованные этому помощнику (кнопка «Не полезно»)."""
+    msg, chat, topic = await own(session, w, message_id)
+    addressed = A.task_level(chat, topic) == w.level
+    if msg.sender_id != w.user.id and not addressed:
+        raise HTTPException(403, "Это сообщение удалить нельзя")
+    msg.deleted_at = now()
+    await session.commit()
+    await C.broadcast(session, chat, topic, msg, "message_deleted")
+    return {"ok": True}
+
+
+class PollForm(BaseModel):
+    chat_id: int
+    topic_id: int | None = None
+    question: str = Field(..., min_length=1, max_length=300)
+    options: list[str] = Field(..., min_length=2, max_length=12)
+    anonymous: bool = False
+    multiple: bool = False
+
+
+@router.post("/polls")
+async def poll(form: PollForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    chat, topic = await writable(session, w, form.chat_id, form.topic_id)
+    msg = await C.send_message(session, w.user, chat, topic, kind="poll", text=form.question.strip(), check=False,
+                               extra={"options": [o.strip()[:100] for o in form.options if o.strip()],
+                                      "anonymous": form.anonymous, "multiple": form.multiple, "closed": False})
+    return {"id": msg.id}
+
+
+class Typing(BaseModel):
+    chat_id: int
+    topic_id: int | None = None
+
+
+@router.post("/typing")
+async def typing(form: Typing, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    chat, topic = await writable(session, w, form.chat_id, form.topic_id)
+    members = [uid for uid in await C.chat_member_ids(session, chat.id) if uid != w.user.id]
+    await hub.to_users(members, {"type": "typing", "chat_id": chat.id, "topic_id": topic.id if topic else None,
+                                 "user": {"id": w.user.id, "name": w.user.full_name}})
+    return {"ok": True}
+
+
+# --- структура: только второй уровень и только по просьбе администратора -------------------------
+
+async def admin_requester(session: AsyncSession, w: Worker, requester_id: int, owner: bool = False) -> User:
+    if w.level < 2:
+        raise HTTPException(403, "Только помощник второго уровня")
+    u = await session.get(User, requester_id)
+    if u is None or u.blocked or not u.is_admin or (owner and u.role != "owner"):
+        raise HTTPException(403, "Это может сделать только администратор" if not owner else "Только владелец")
+    return u
+
+
+class GroupForm(BaseModel):
+    requester_id: int
+    title: str
+    level: int = Field(1, ge=1, le=2)
+
+
+@router.post("/groups")
+async def new_group(form: GroupForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    await admin_requester(session, w, form.requester_id, owner=True)
+    chat = await C.create_group(session, form.title, form.level)
+    return {"id": chat.id, "title": chat.title, "level": chat.level}
+
+
+class TopicForm(BaseModel):
+    requester_id: int
+    chat_id: int
+    title: str
+    write_tags: list[str] = []
+    inbox_tags: list[str] = []
+    assistant: bool = False
+    loud: bool = False
+
+
+@router.post("/topics")
+async def new_topic(form: TopicForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    await admin_requester(session, w, form.requester_id)
+    chat = await session.get(Chat, form.chat_id)
+    if chat is None or chat.kind != "group":
+        raise HTTPException(404, "Нет такой группы")
+    t = await C.create_topic(session, chat, form.title, write_tags=form.write_tags, inbox_tags=form.inbox_tags,
+                             assistant=form.assistant, loud=form.loud)
+    return C.topic_payload(t)

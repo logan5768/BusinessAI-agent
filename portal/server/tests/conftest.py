@@ -10,6 +10,8 @@ os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_tmp / 'test.db'}"
 os.environ["PUBLIC_URL"] = "http://testserver"
 os.environ["COMPANY_CONFIG"] = str(Path(__file__).resolve().parents[2] / "config" / "company.example.yaml")
 os.environ["PORTAL_WEB_DIR"] = str(_tmp / "no-web")
+os.environ["ASSISTANT_TOKEN_1"] = "kot1-secret"
+os.environ["ASSISTANT_TOKEN_2"] = "kot2-secret"
 
 import httpx  # noqa: E402
 

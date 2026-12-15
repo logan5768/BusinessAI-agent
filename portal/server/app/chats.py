@@ -121,8 +121,8 @@ def can_write(user: User, chat: Chat, topic: Topic | None) -> bool:
 
 def inbox_visible(user: User, topic: Topic | None, msg: Message) -> bool:
     """Топик-приём: сообщение видят его участник разговора (audience) и держатели тегов."""
-    if topic is None or not topic.inbox_tags or user.assistant_level is not None:
-        return True
+    if topic is None or not topic.inbox_tags or (user.assistant_level or 0) >= 2:
+        return True  # помощник первого уровня приём документов не видит
     return has_tag(user, topic.inbox_tags) or msg.audience_id == user.id or msg.sender_id == user.id
 
 
@@ -285,7 +285,7 @@ async def send_message(session: AsyncSession, user: User | None, chat: Chat, top
             raise HTTPException(404, "Нет сообщения для ответа")
     audience = None
     if topic is not None and topic.inbox_tags and user is not None:
-        if has_tag(user, topic.inbox_tags) or user.assistant_level is not None:
+        if has_tag(user, topic.inbox_tags) or (user.assistant_level or 0) >= 2:
             audience = reply.audience_id or reply.sender_id if reply else None
         else:
             audience = user.id
@@ -355,3 +355,76 @@ async def last_message(session: AsyncSession, user: User, chat: Chat) -> Message
             q = q.where(or_(Message.topic_id.not_in([t.id for t in inbox_topics]),
                             Message.audience_id == user.id, Message.sender_id == user.id))
     return await session.scalar(q.order_by(Message.id.desc()).limit(1))
+
+
+# --- группы и топики (админка и помощник второго уровня по просьбе администратора) -----------
+
+def _clean_tags(tags, allowed) -> list[str]:
+    tags = [t for t in dict.fromkeys(tags or []) if t]
+    bad = [t for t in tags if t not in allowed]
+    if bad:
+        raise HTTPException(422, f"Нет таких тегов: {', '.join(bad)}")
+    return tags
+
+
+async def notify_structure(session: AsyncSession, chat: Chat) -> None:
+    """Участникам — перечитать список чатов и топиков."""
+    await hub.to_users(await chat_member_ids(session, chat.id), {"type": "chats_changed", "chat_id": chat.id})
+
+
+async def create_group(session: AsyncSession, title: str, level: int) -> Chat:
+    title = " ".join((title or "").split())[:120]
+    if not title or level not in (1, 2):
+        raise HTTPException(422, "Нужны название и уровень 1 или 2")
+    pos = (await session.scalar(select(func.max(Chat.position)).where(Chat.kind == "group"))) or 0
+    chat = Chat(kind="group", key=None, title=title, level=level, position=pos + 1)
+    session.add(chat)
+    await session.flush()
+    session.add(Topic(chat_id=chat.id, title="Общий", position=0))
+    for u in (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False),
+                                                       User.level >= level))).all():
+        session.add(ChatMember(chat_id=chat.id, user_id=u.id))
+    await session.commit()
+    await notify_structure(session, chat)
+    return chat
+
+
+async def create_topic(session: AsyncSession, chat: Chat, title: str, *, write_tags=(), inbox_tags=(),
+                       assistant: bool = False, loud: bool = False) -> Topic:
+    if chat.kind != "group":
+        raise HTTPException(422, "Топики бывают только в группах")
+    title = " ".join((title or "").split())[:80]
+    if not title:
+        raise HTTPException(422, "Нужно название топика")
+    tags = set(company.special_tags) | set(company.departments)
+    pos = (await session.scalar(select(func.max(Topic.position)).where(Topic.chat_id == chat.id))) or 0
+    topic = Topic(chat_id=chat.id, title=title, position=pos + 1, write_tags=_clean_tags(write_tags, tags),
+                  inbox_tags=_clean_tags(inbox_tags, tags), assistant=assistant, loud=loud)
+    session.add(topic)
+    await session.commit()
+    await notify_structure(session, chat)
+    return topic
+
+
+async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
+    tags = set(company.special_tags) | set(company.departments)
+    if changes.get("title") is not None:
+        title = " ".join(changes["title"].split())[:80]
+        if not title:
+            raise HTTPException(422, "Нужно название топика")
+        topic.title = title
+    for field in ("write_tags", "inbox_tags"):
+        if changes.get(field) is not None:
+            setattr(topic, field, _clean_tags(changes[field], tags))
+    for field in ("assistant", "loud"):
+        if changes.get(field) is not None:
+            setattr(topic, field, bool(changes[field]))
+    await session.commit()
+    chat = await session.get(Chat, topic.chat_id)
+    await notify_structure(session, chat)
+    return topic
+
+
+def topic_payload(t: Topic) -> dict:
+    return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "write_tags": t.write_tags,
+            "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud}

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from .. import chats
 from ..company import company
 from ..db import get_session
 from ..deps import require_admin
@@ -175,3 +176,63 @@ async def events(limit: int = 200, admin: User = Depends(require_admin),
     return [{"id": e.id, "event": e.event, "user_id": e.user_id, "full_name": e.full_name,
              "department": e.department, "ip": e.ip, "user_agent": e.user_agent, "created_at": e.created_at}
             for e in rows]
+
+
+# --- группы и топики ----------------------------------------------------------------------------
+
+@router.get("/groups")
+async def groups(admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> list:
+    from ..models import Chat, Topic
+    rows = (await session.scalars(select(Chat).where(Chat.kind == "group").order_by(Chat.level, Chat.position))).all()
+    out = []
+    for c in rows:
+        if c.level > 1 and admin.role != "owner" and admin.level < 2:
+            continue
+        ts = (await session.scalars(select(Topic).where(Topic.chat_id == c.id).order_by(Topic.position))).all()
+        out.append({"id": c.id, "title": c.title, "level": c.level, "topics": [chats.topic_payload(t) for t in ts]})
+    return out
+
+
+class GroupForm(BaseModel):
+    title: str
+    level: int = Field(1, ge=1, le=2)
+
+
+@router.post("/groups")
+async def new_group(form: GroupForm, admin: User = Depends(require_admin),
+                    session: AsyncSession = Depends(get_session)) -> dict:
+    if admin.role != "owner":
+        raise HTTPException(403, "Группы создаёт владелец")
+    chat = await chats.create_group(session, form.title, form.level)
+    return {"id": chat.id, "title": chat.title, "level": chat.level}
+
+
+class TopicForm(BaseModel):
+    title: str | None = None
+    write_tags: list[str] | None = None
+    inbox_tags: list[str] | None = None
+    assistant: bool | None = None
+    loud: bool | None = None
+
+
+@router.post("/groups/{chat_id}/topics")
+async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require_admin),
+                    session: AsyncSession = Depends(get_session)) -> dict:
+    from ..models import Chat
+    chat = await session.get(Chat, chat_id)
+    if chat is None or chat.kind != "group":
+        raise HTTPException(404, "Нет такой группы")
+    t = await chats.create_topic(session, chat, form.title or "", write_tags=form.write_tags or [],
+                                 inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud))
+    return chats.topic_payload(t)
+
+
+@router.patch("/topics/{topic_id}")
+async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(require_admin),
+                      session: AsyncSession = Depends(get_session)) -> dict:
+    from ..models import Topic
+    t = await session.get(Topic, topic_id)
+    if t is None:
+        raise HTTPException(404, "Нет такого топика")
+    t = await chats.update_topic(session, t, **form.model_dump())
+    return chats.topic_payload(t)
