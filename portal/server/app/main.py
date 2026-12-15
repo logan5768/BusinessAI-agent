@@ -9,6 +9,7 @@ from . import chats, db
 from .company import company
 from .routers import admin, auth
 from .routers import chats as chats_router
+from .routers import features
 from .settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,6 +31,7 @@ app = FastAPI(title=f"Портал {company.name}", lifespan=lifespan, docs_url=
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(chats_router.router)
+app.include_router(features.router)
 
 
 @app.get("/api/health")

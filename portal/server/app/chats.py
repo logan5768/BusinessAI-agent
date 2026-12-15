@@ -160,7 +160,33 @@ def user_brief(u: User | None) -> dict | None:
             "assistant": u.assistant_level is not None, "online": hub.online(u.id)}
 
 
-def message_payload(m: Message, users: dict[int, User], reply: Message | None = None) -> dict:
+def reactions_payload(reacts) -> list[dict]:
+    out: dict[str, list[int]] = {}
+    for r in sorted(reacts, key=lambda r: r.created_at):
+        out.setdefault(r.emoji, []).append(r.user_id)
+    return [{"emoji": e, "count": len(uids), "user_ids": uids} for e, uids in out.items()]
+
+
+def poll_payload(m: Message, votes, users: dict[int, User], viewer_id: int | None) -> dict:
+    extra = m.extra or {}
+    options = extra.get("options", [])
+    anonymous = bool(extra.get("anonymous"))
+    by_opt: dict[int, list[int]] = {}
+    for v in votes:
+        by_opt.setdefault(v.option, []).append(v.user_id)
+    return {
+        "question": m.text, "anonymous": anonymous, "multiple": bool(extra.get("multiple")),
+        "closed": bool(extra.get("closed")), "total_voters": len({v.user_id for v in votes}),
+        "options": [{"text": t, "count": len(by_opt.get(i, [])),
+                     "voters": None if anonymous else [users[u].full_name for u in by_opt.get(i, []) if u in users]}
+                    for i, t in enumerate(options)],
+        "my": sorted(v.option for v in votes if v.user_id == viewer_id) if viewer_id else [],
+    }
+
+
+def message_payload(m: Message, users: dict[int, User], reply: Message | None = None, atts=(), reacts=(),
+                    votes=(), viewer_id: int | None = None) -> dict:
+    from .media import attachment_payload
     deleted = m.deleted_at is not None
     out = {
         "id": m.id, "chat_id": m.chat_id, "topic_id": m.topic_id, "kind": "deleted" if deleted else m.kind,
@@ -168,20 +194,60 @@ def message_payload(m: Message, users: dict[int, User], reply: Message | None = 
         "reply_to_id": m.reply_to_id, "forward": None if deleted else m.forward,
         "buttons": None if deleted else m.buttons, "extra": None if deleted else m.extra,
         "created_at": m.created_at, "edited_at": m.edited_at,
+        "attachments": [] if deleted else [attachment_payload(a) for a in atts],
+        "reactions": [] if deleted else reactions_payload(reacts),
     }
+    if m.kind == "poll" and not deleted:
+        out["poll"] = poll_payload(m, votes, users, viewer_id)
     if reply is not None:
-        out["reply_to"] = {"id": reply.id, "sender": (users.get(reply.sender_id).full_name
-                                                      if users.get(reply.sender_id) else ""),
-                           "text": "" if reply.deleted_at else reply.text[:120], "kind": reply.kind}
+        r_sender = users.get(reply.sender_id)
+        out["reply_to"] = {"id": reply.id, "sender": r_sender.full_name if r_sender else "",
+                           "text": "" if reply.deleted_at else (reply.text[:120] or _kind_label(reply)),
+                           "kind": reply.kind}
     return out
 
 
-async def messages_payload(session: AsyncSession, msgs: list[Message]) -> list[dict]:
+def _kind_label(m: Message) -> str:
+    return {"media": "Вложение", "sticker": "Стикер", "poll": "Опрос"}.get(m.kind, "")
+
+
+async def messages_payload(session: AsyncSession, msgs: list[Message], viewer_id: int | None = None) -> list[dict]:
+    from .models import Attachment, PollVote, Reaction
+    if not msgs:
+        return []
+    ids = [m.id for m in msgs]
     reply_ids = {m.reply_to_id for m in msgs if m.reply_to_id}
-    replies = {r.id: r for r in (await session.scalars(select(Message).where(Message.id.in_(reply_ids)))).all()} \
-        if reply_ids else {}
-    users = await names(session, {m.sender_id for m in msgs} | {r.sender_id for r in replies.values()})
-    return [message_payload(m, users, replies.get(m.reply_to_id)) for m in msgs]
+    replies = {}
+    if reply_ids:
+        replies = {r.id: r for r in (await session.scalars(select(Message).where(Message.id.in_(reply_ids)))).all()}
+    atts: dict[int, list] = {}
+    for a in (await session.scalars(select(Attachment).where(Attachment.message_id.in_(ids))
+                                    .order_by(Attachment.position))).all():
+        atts.setdefault(a.message_id, []).append(a)
+    reacts: dict[int, list] = {}
+    for r in (await session.scalars(select(Reaction).where(Reaction.message_id.in_(ids)))).all():
+        reacts.setdefault(r.message_id, []).append(r)
+    poll_ids = [m.id for m in msgs if m.kind == "poll"]
+    votes: dict[int, list] = {}
+    if poll_ids:
+        for v in (await session.scalars(select(PollVote).where(PollVote.message_id.in_(poll_ids)))).all():
+            votes.setdefault(v.message_id, []).append(v)
+    user_ids = ({m.sender_id for m in msgs} | {r.sender_id for r in replies.values()}
+                | {v.user_id for vs in votes.values() for v in vs})
+    users = await names(session, user_ids)
+    return [message_payload(m, users, replies.get(m.reply_to_id), atts.get(m.id, ()), reacts.get(m.id, ()),
+                            votes.get(m.id, ()), viewer_id) for m in msgs]
+
+
+async def storage_level(session: AsyncSession, chat: Chat) -> int:
+    """Уровень хранилища для вложений чата: группа — её уровень, помощник — его уровень,
+    личный чат — наибольший уровень участников."""
+    if chat.kind == "group":
+        return chat.level
+    if chat.kind == "assistant":
+        return int(chat.key.split(":")[1])
+    members = await names(session, await chat_member_ids(session, chat.id))
+    return max((u.level for u in members.values()), default=1)
 
 
 # --- отправка ------------------------------------------------------------------------
@@ -201,12 +267,14 @@ async def broadcast(session: AsyncSession, chat: Chat, topic: Topic | None, msg:
 async def send_message(session: AsyncSession, user: User | None, chat: Chat, topic: Topic | None, *,
                        text: str = "", kind: str = "text", reply_to_id: int | None = None,
                        forward: dict | None = None, buttons: list | None = None, extra: dict | None = None,
-                       check: bool = True, run_hooks: bool = True) -> Message:
+                       attachments: list | None = None, check: bool = True, run_hooks: bool = True) -> Message:
     text = (text or "").strip()
     if len(text) > MAX_TEXT:
         raise HTTPException(422, f"Сообщение длиннее {MAX_TEXT} символов")
     if kind == "text" and not text:
         raise HTTPException(422, "Пустое сообщение")
+    if kind == "media" and not attachments:
+        raise HTTPException(422, "Нет файлов")
     if check and user is not None and not can_write(user, chat, topic):
         raise HTTPException(403, "В этот топик пишут только назначенные сотрудники")
     reply = None
@@ -226,6 +294,9 @@ async def send_message(session: AsyncSession, user: User | None, chat: Chat, top
     session.add(msg)
     chat.last_message_at = now()
     await session.flush()
+    for att in attachments or []:
+        att.message_id = msg.id
+        session.add(att)
     if user is not None:
         await mark_read(session, user, chat.id, topic.id if topic else 0, msg.id)
     await session.commit()

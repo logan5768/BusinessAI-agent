@@ -14,6 +14,7 @@ class Settings:
     company_config: Path
     data_dir: Path           # вложения и прочие файлы
     web_dir: Path            # собранный веб-интерфейс
+    max_upload_mb: int       # предел одного файла
 
     @property
     def cookie_secure(self) -> bool:
@@ -29,6 +30,7 @@ def load() -> Settings:
         company_config=Path(os.environ.get("COMPANY_CONFIG") or ROOT.parent / "config" / "company.yaml"),
         data_dir=data_dir,
         web_dir=Path(os.environ.get("PORTAL_WEB_DIR") or ROOT.parent / "web" / "dist"),
+        max_upload_mb=int(os.environ.get("MAX_UPLOAD_MB") or 200),
     )
 
 

@@ -125,7 +125,7 @@ async def get_messages(chat_id: int, topic_id: int | None = None, before_id: int
         msgs = list(reversed((await session.scalars(select(Message).where(*conds)
                                                     .order_by(Message.id.desc()).limit(limit))).all()))
     rs = await session.get(C.ReadState, (user.id, chat.id, topic.id if topic else 0))
-    return {"messages": await C.messages_payload(session, msgs),
+    return {"messages": await C.messages_payload(session, msgs, user.id),
             "last_read_id": rs.last_read_id if rs else 0,
             "peer_read_id": await C.peer_read_id(session, chat, user)}
 
@@ -142,7 +142,7 @@ async def post_message(chat_id: int, form: NewMessage, user: User = Depends(curr
     chat = await C.membership(session, user, chat_id)
     topic = await C.get_topic(session, chat, form.topic_id)
     msg = await C.send_message(session, user, chat, topic, text=form.text, reply_to_id=form.reply_to_id)
-    return (await C.messages_payload(session, [msg]))[0]
+    return (await C.messages_payload(session, [msg], user.id))[0]
 
 
 async def own_message(session: AsyncSession, user: User, message_id: int) -> tuple[Message, Chat, Topic | None]:
@@ -172,7 +172,7 @@ async def edit_message(message_id: int, form: EditMessage, user: User = Depends(
     msg.text, msg.edited_at = text, now()
     await session.commit()
     await C.broadcast(session, chat, topic, msg, "message_edited")
-    return (await C.messages_payload(session, [msg]))[0]
+    return (await C.messages_payload(session, [msg], user.id))[0]
 
 
 @router.delete("/messages/{message_id}")
