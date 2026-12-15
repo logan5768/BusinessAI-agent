@@ -105,10 +105,9 @@ a { color: var(--accent); }
 .header .title.editable:hover .t { text-decoration: underline; text-underline-offset: 3px; }
 .header .title .title-edit { width: 14px; height: 14px; flex-shrink: 0; color: var(--text2); }
 .header .title.editable:hover .title-edit { color: var(--accent); }
-.new-topic { position: relative; width: 24px; height: 24px; display: grid; place-items: center; }
-.new-topic .dept-dot { width: 13px; height: 13px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 15%, transparent); }
-.new-topic b { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); color: #fff;
-  font-size: 12px; line-height: 13px; text-align: center; font-weight: 700; box-shadow: 0 0 0 2px var(--bg); }
+.new-topic { position: relative; width: 26px; height: 26px; display: grid; place-items: center; }
+.new-topic .dept-dot { width: 26px; height: 26px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.new-topic svg { position: absolute; inset: 4px; width: 18px; height: 18px; color: #fff; stroke-width: 3.2; }
 .emoji-field { width: 64px; height: 44px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); display: grid; place-items: center; color: var(--text2); }
 .emoji-field:hover, .emoji-field.on { border-color: var(--accent); }
 
@@ -148,6 +147,17 @@ a { color: var(--accent); }
 .topic-icon.tile.solid b { color: #fff; font-weight: 700; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); position: relative; }
 .avatar.solid { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 3px color-mix(in srgb, var(--c) 35%, transparent); }
 .avatar span { line-height: 1; position: relative; }
+/* ИИ помощник: эмодзи на объёмной цветной плашке */
+.avatar.emoji-tile.classic {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--c) 16%, var(--tile-base)) 0%, color-mix(in srgb, var(--c) 42%, var(--tile-base)) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 6px color-mix(in srgb, var(--c) 22%, transparent),
+    0 2px 6px color-mix(in srgb, var(--c) 28%, transparent), 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent);
+}
+.avatar.emoji-tile.classic::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 52%);
+}
+.avatar.emoji-tile.classic span { filter: drop-shadow(0 1.5px 1.5px rgba(0, 0, 0, 0.22)); }
 .dept-dot {
   display: block; border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c) 30%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 72%, #000) 100%);

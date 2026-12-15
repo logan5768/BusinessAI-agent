@@ -14,7 +14,7 @@ export function chatAvatar(c: ChatSummary, size = 52) {
   if (c.kind === "assistant" && c.peer && "assistant_level" in c.peer) {
     const level = c.peer.assistant_level ?? 1;
     const a = assistants[String(level)];
-    return <Avatar id={`a${level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} locked={level > 1} />;
+    return <Avatar id={`a${level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} locked={level > 1} classic />;
   }
   if (c.kind === "service") return <Avatar id="service" name="С" emoji="🔔" size={size} />;
   if (c.kind === "group") return <Avatar id={`g${c.id}`} name={c.title} size={size} emoji={c.icon || undefined} />;

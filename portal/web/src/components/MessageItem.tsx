@@ -191,7 +191,7 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
         <div className="avatar-slot">
           {tail && m.sender && showSender && <Avatar id={m.sender.id} name={m.sender.name} size={34}
             emoji={m.sender.assistant ? useStore.getState().company?.assistants?.[String(m.sender.assistant_level || 1)]?.emoji : undefined}
-            locked={(m.sender.assistant_level || 0) > 1} />}
+            locked={(m.sender.assistant_level || 0) > 1} classic={!!m.sender.assistant} />}
         </div>
       )}
       <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""}`} {...press}>

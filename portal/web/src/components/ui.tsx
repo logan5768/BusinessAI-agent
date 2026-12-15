@@ -13,13 +13,14 @@ export const LockBadge = ({ size }: { size: number }) => (
   <i className="lock-badge" style={{ width: Math.max(16, size * 0.36), height: Math.max(16, size * 0.36) }}><LockGlyph /></i>
 );
 
-export function Avatar({ id, name, size = 48, online, emoji, locked }: {
+export function Avatar({ id, name, size = 48, online, emoji, locked, classic }: {
   id: number | string; name: string; size?: number; online?: boolean; emoji?: string; locked?: boolean;
+  classic?: boolean;   // ИИ помощник: эмодзи на объёмной плашке
 }) {
   const style = { width: size, height: size, "--c": colorFor(id) } as CSSProperties;
   return (
-    <div className={`avatar ${emoji ? "emoji-tile" : "solid"}`} style={style}>
-      {emoji ? <Emoji e={emoji} size={Math.round(size * 0.62)} /> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
+    <div className={`avatar ${emoji ? "emoji-tile" : "solid"} ${classic ? "classic" : ""}`} style={style}>
+      {emoji && classic ? <span style={{ fontSize: size * 0.54 }}>{emoji}</span> : emoji ? <Emoji e={emoji} size={Math.round(size * 0.62)} /> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
       {online && <i className="online" />}
       {locked && <LockBadge size={size} />}
     </div>
@@ -37,7 +38,7 @@ export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
 }) {
   if (topic.assistant) {
     // в топике-помощнике отвечает помощник уровня группы — у топика его аватарка
-    return <Avatar id={`a${level}`} name={topic.title} size={size} emoji={assistantEmoji || "🤖"} locked={level > 1} />;
+    return <Avatar id={`a${level}`} name={topic.title} size={size} emoji={assistantEmoji || "🤖"} locked={level > 1} classic />;
   }
   if (topic.dept !== null && topic.dept !== undefined) {
     const dot = { width: size * 0.38, height: size * 0.38, "--c": DEPT_COLORS[topic.dept % DEPT_COLORS.length] } as CSSProperties;
