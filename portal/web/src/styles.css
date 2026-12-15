@@ -119,6 +119,7 @@ a { color: var(--accent); }
 .avatar { border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; flex-shrink: 0; position: relative; user-select: none; }
 .topic-icon { flex-shrink: 0; display: grid; place-items: center; border-radius: 50% 50% 50% 18%; user-select: none; }
 .topic-icon span { line-height: 1; }
+.dept-dot { border-radius: 50%; display: block; }
 .topic-icon b { color: #fff; font-weight: 700; }
 .avatar .online { position: absolute; right: 0; bottom: 0; width: 26%; height: 26%; border-radius: 50%; background: #4fce5d; border: 2px solid var(--bg); }
 

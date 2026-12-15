@@ -437,11 +437,23 @@ async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
     return topic
 
 
+def _norm_title(s: str) -> str:
+    return " ".join(s.casefold().replace("ё", "е").split())
+
+
+def dept_index(title: str) -> int | None:
+    """Номер рабочего топика отдела (по порядку отделов в настройках) — для цветной точки. Не отдел — None."""
+    topics = list(dict.fromkeys(_norm_title(t) for t in company.departments.values()))
+    key = _norm_title(title)
+    return topics.index(key) if key in topics else None
+
+
 def _clean_icon(icon: str | None) -> str | None:
     icon = (icon or "").strip()[:16]
     return icon or None
 
 
 def topic_payload(t: Topic) -> dict:
-    return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "icon": t.icon, "write_tags": t.write_tags,
+    return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "icon": t.icon, "dept": dept_index(t.title),
+            "write_tags": t.write_tags,
             "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud}

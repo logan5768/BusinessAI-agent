@@ -249,6 +249,7 @@ interface AdminTopic {
   chat_id: number;
   title: string;
   icon: string | null;
+  dept: number | null;
   write_tags: string[];
   inbox_tags: string[];
   assistant: boolean;

@@ -84,7 +84,8 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
     out["can_write"] = C.can_write(user, chat, None) if chat.kind != "group" else None
     out["push"] = await push.effective_push(session, user, chat, None) if chat.kind != "group" else None
     out["topics"] = [{
-        "id": t.id, "title": t.title, "icon": t.icon, "unread": await C.unread_count(session, user, chat, t),
+        "id": t.id, "title": t.title, "icon": t.icon, "dept": C.dept_index(t.title),
+        "unread": await C.unread_count(session, user, chat, t),
         "can_write": C.can_write(user, chat, t), "inbox": bool(t.inbox_tags), "assistant": t.assistant,
         "loud": t.loud, "write_tags": t.write_tags, "push": await push.effective_push(session, user, chat, t),
     } for t in chat.topics] if chat.kind == "group" else []

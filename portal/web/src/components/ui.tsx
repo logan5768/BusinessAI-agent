@@ -14,11 +14,22 @@ export function Avatar({ id, name, size = 48, online, emoji }: {
   );
 }
 
-/** Иконка топика: эмодзи на мягком цветном фоне или первая буква на цветном «облачке». */
+const DEPT_COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#00acc1", "#1e88e5", "#8e24aa", "#d81b60",
+  "#6d4c41", "#546e7a", "#7cb342", "#3949ab"];
+
+/** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи на мягком
+ *  цветном фоне (или первая буква, если эмодзи нет). */
 export function TopicIcon({ topic, size = 40, assistantEmoji }: {
-  topic: { id: number; title: string; icon?: string | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
+  topic: { id: number; title: string; icon?: string | null; dept?: number | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
   size?: number; assistantEmoji?: string;
 }) {
+  if (topic.dept !== null && topic.dept !== undefined) {
+    return (
+      <div className="topic-icon" style={{ width: size, height: size }}>
+        <i className="dept-dot" style={{ width: size * 0.36, height: size * 0.36, background: DEPT_COLORS[topic.dept % DEPT_COLORS.length] }} />
+      </div>
+    );
+  }
   const color = colorFor(topic.id * 7 + 3);
   const emoji = topic.icon || (topic.loud ? "📢" : topic.inbox ? "📥" : topic.assistant ? assistantEmoji || "🤖" : "");
   return (
