@@ -357,3 +357,5 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .demo-login .row { width: 100%; border: 0; background: none; text-align: left; border-radius: 12px; margin: 0; font: inherit; color: inherit; }
 .demo-login .row:hover { background: var(--bg-hover); }
 .demo-login .row .sub { white-space: normal; }
+.dept-tag { font-weight: 400; font-size: 12px; color: var(--text2); background: var(--bg-hover); border-radius: 6px; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.row.active .dept-tag { color: #fff; background: rgba(255, 255, 255, 0.2); }

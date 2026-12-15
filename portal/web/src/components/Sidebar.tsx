@@ -35,6 +35,9 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
           <span className="name">
             {(c.kind === "group" || c.kind === "assistant") && c.level > 1 && <Lock width={14} height={14} />}
             <Emojify text={c.title} />
+            {c.kind === "dm" && c.peer && "id" in c.peer && (c.peer.department || c.peer.tags?.length) ? (
+              <span className="dept-tag">{[c.peer.department, ...(c.peer.tags || [])].filter(Boolean).join(", ")}</span>
+            ) : null}
           </span>
           <span className="meta">{listTime(lm?.created_at)}</span>
         </div>
