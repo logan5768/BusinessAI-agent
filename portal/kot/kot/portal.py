@@ -85,9 +85,12 @@ class Portal:
     async def typing(self, chat_id: int, topic_id: int | None) -> None:
         await self._call("POST", "/api/worker/typing", json={"chat_id": chat_id, "topic_id": topic_id})
 
-    async def create_group(self, requester_id: int, title: str, level: int) -> dict:
+    async def create_group(self, requester_id: int, title: str, level: int, icon: str | None = None) -> dict:
         return await self._call("POST", "/api/worker/groups",
-                                json={"requester_id": requester_id, "title": title, "level": level})
+                                json={"requester_id": requester_id, "title": title, "level": level, "icon": icon})
+
+    async def find_emoji(self, query: str) -> list[dict]:
+        return await self._call("GET", "/api/worker/emoji", params={"q": query})
 
     async def create_topic(self, requester_id: int, chat_id: int, title: str, **rules) -> dict:
         return await self._call("POST", "/api/worker/topics",

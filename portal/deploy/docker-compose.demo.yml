@@ -1,0 +1,26 @@
+# Демо-портал: пример переписки сотрудников со всеми возможностями, вход без QR (выбор сотрудника).
+# Отдельная база и файлы — рабочий портал не затрагивается.
+#   docker compose -f docker-compose.demo.yml up -d --build      → http://127.0.0.1:8100
+# Начать демо заново: docker compose -f docker-compose.demo.yml down -v && ... up -d
+name: portal-demo
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORTAL_DEMO: "1"
+      SESSION_COOKIE: demo_sid          # своё имя cookie: на том же адресе не выходит из рабочего портала
+      COMPANY_CONFIG: /config/company.demo.yaml
+      PUBLIC_URL: http://127.0.0.1:8100
+      TZ: ${TZ:-Europe/Moscow}
+    volumes:
+      - demo-data:/data
+      - ../config:/config:ro
+    ports:
+      - "127.0.0.1:8100:8000"
+
+volumes:
+  demo-data:

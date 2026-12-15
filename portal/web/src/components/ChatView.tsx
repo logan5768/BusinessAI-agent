@@ -10,6 +10,8 @@ import Composer from "./Composer";
 import {
   Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Plus, Reply, Trash, Users,
 } from "./Icons";
+import { Emoji, Emojify } from "../emoji";
+import EmojiPicker from "./EmojiPicker";
 import { GroupEditor, TopicEditor } from "./editors";
 import MessageItem from "./MessageItem";
 import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast, useLongPress } from "./ui";
@@ -39,14 +41,14 @@ function TopicRow({ chat, t, onMenu }: { chat: ChatDetail; t: Topic; onMenu: (t:
       {topicIcon(t, 44, chat.level)}
       <div className="body">
         <div className="line">
-          <span className="name">{t.title}{!t.push && <BellOff width={13} className="muted" />}</span>
+          <span className="name"><Emojify text={t.title} />{!t.push && <BellOff width={13} className="muted" />}</span>
           {t.last_message && <span className="meta">{listTime(t.last_message.created_at)}</span>}
         </div>
         {t.last_message && (
           <div className="line">
             <span className="sub">
               {t.last_message.sender ? <b className="sub-sender">{t.last_message.sender}: </b> : null}
-              {preview(t.last_message.kind, t.last_message.text)}
+              <Emojify text={preview(t.last_message.kind, t.last_message.text)} />
             </span>
           </div>
         )}
@@ -78,9 +80,16 @@ function TopicList({ chat }: { chat: ChatDetail }) {
       <div className="header">
         <button className="icon-btn" onClick={() => nav("/")}><Back /></button>
         {chatAvatar(chat, 40)}
-        <div className="title"><b>{chat.title}</b><small>{plural(chat.members, ["участник", "участника", "участников"])}</small></div>
-        {chat.can_manage && <button className="icon-btn" title="Новый топик" onClick={() => setEditTopic({})}><Plus /></button>}
-        {chat.can_manage && <button className="icon-btn" title="Изменить группу" onClick={() => setEditGroup(true)}><Edit /></button>}
+        <div className={`title ${chat.can_manage ? "editable" : ""}`} title={chat.can_manage ? "Изменить название и эмодзи группы" : undefined}
+             onClick={chat.can_manage ? () => setEditGroup(true) : undefined}>
+          <b className="name"><span className="t"><Emojify text={chat.title} /></span>{chat.can_manage && <Edit className="title-edit" />}</b>
+          <small>{plural(chat.members, ["участник", "участника", "участников"])}</small>
+        </div>
+        {chat.can_manage && (
+          <button className="icon-btn" title="Новый топик" onClick={() => setEditTopic({})}>
+            <span className="new-topic"><i className="dept-dot" style={{ "--c": "#3390ec" } as React.CSSProperties} /><b>+</b></span>
+          </button>
+        )}
         <MembersButton chatId={chat.id} />
       </div>
       <div className="page">
@@ -249,6 +258,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [reactPick, setReactPick] = useState<Message | null>(null);
   const [lightbox, setLightbox] = useState<{ items: Attachment[]; index: number } | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [showJump, setShowJump] = useState(false);
@@ -256,6 +266,21 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   const [, tick] = useState(0);
   const topicId = topic?.id ?? null;
 
+  // «Ответить лично»: личный чат с автором, его сообщение — цитатой в поле ввода
+  async function replyPrivately(m: Message) {
+    setMenu(null);
+    try {
+      const r = await api.post<{ chat_id: number }>(`/api/dm/${m.sender!.id}`);
+      const quote = (m.text || preview(m.kind, m.text)).replace(/\s+/g, " ").slice(0, 160);
+      try { sessionStorage.setItem(`draft:${key(r.chat_id, null)}`, `«${quote}» — `); } catch { /* ignore */ }
+      await useStore.getState().loadChats();
+      nav(`/chat/${r.chat_id}`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  const react = async (id: number, emoji: string) =>
+    useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${id}/react`, { emoji }));
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setMenu(null);
     try {
@@ -440,11 +465,14 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
         <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (
             <div className="react-row">
-              {reactions.map((r) => <button key={r} onClick={() => act(async () =>
-                useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${menu.m.id}/react`, { emoji: r })))}>{r}</button>)}
+              {reactions.map((r) => <button key={r} onClick={() => act(() => react(menu.m.id, r))}><Emoji e={r} size={26} /></button>)}
+              <button className="more" title="Другие реакции" onClick={() => { setReactPick(menu.m); setMenu(null); }}><Plus width={20} /></button>
             </div>
           )}
           {canWrite && menu.m.kind !== "deleted" && <MenuItem icon={<Reply />} onClick={() => { setReplyTo(menu.m); setEditing(null); setMenu(null); }}>Ответить</MenuItem>}
+          {chat.kind === "group" && menu.m.sender && !menu.m.sender.assistant && menu.m.sender.id !== me.id && menu.m.kind !== "deleted" && (
+            <MenuItem icon={<Reply />} onClick={() => replyPrivately(menu.m)}>Ответить лично</MenuItem>
+          )}
           {menu.m.text && <MenuItem icon={<Copy />} onClick={() => act(() => navigator.clipboard.writeText(menu.m.text), "Скопировано")}>Копировать текст</MenuItem>}
           {!["deleted", "service", "poll"].includes(menu.m.kind) && <MenuItem icon={<Forward />} onClick={() => { setForwarding(menu.m); setMenu(null); }}>Переслать</MenuItem>}
           {canPin && menu.m.kind !== "deleted" && menu.m.kind !== "service" && (() => {
@@ -466,6 +494,13 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
         </Menu>
       )}
       {forwarding && <ForwardDialog msg={forwarding} onClose={() => setForwarding(null)} />}
+      {reactPick && (
+        <Modal title="Реакция" onClose={() => setReactPick(null)}>
+          <div className="emoji-pop" style={{ marginTop: 0 }}>
+            <EmojiPicker fit onSelect={(e) => { const id = reactPick.id; setReactPick(null); react(id, e).catch((err) => toast(err.message)); }} />
+          </div>
+        </Modal>
+      )}
       {lightbox && <Lightbox items={lightbox.items} index={lightbox.index} onClose={() => setLightbox(null)} />}
     </>
   );

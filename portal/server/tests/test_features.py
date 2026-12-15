@@ -86,15 +86,12 @@ async def test_file_access_and_storage_levels(owner, make_client):
     assert (await a.post(f"/api/messages/{secret_id}/forward", json={"chat_id": chat["id"], "topic_id": sklad})).status_code == 404
 
 
-async def test_stickers_reactions(owner, make_client):
+async def test_reactions(owner, make_client):
     (a, ma), (b, mb), _ = await people(owner, make_client)
     chat = await main_group(a)
     sklad = await topic_id(a, chat["id"], "Склад")
-    catalog = (await a.get("/api/stickers")).json()
-    assert len(catalog["stickers"]) >= 10 and "👍" in catalog["reactions"]
-    r = await a.post(f"/api/chats/{chat['id']}/stickers", json={"sticker": "hi", "topic_id": sklad})
-    assert r.json()["kind"] == "sticker" and r.json()["extra"]["sticker"] == "hi"
-    assert (await a.post(f"/api/chats/{chat['id']}/stickers", json={"sticker": "нет", "topic_id": sklad})).status_code == 422
+    assert "👍" in (await a.get("/api/reactions")).json()["reactions"]
+    r = await a.post(f"/api/chats/{chat['id']}/messages", json={"text": "Привезли плиты", "topic_id": sklad})
 
     mid = r.json()["id"]
     await b.post(f"/api/messages/{mid}/react", json={"emoji": "👍"})
@@ -102,7 +99,10 @@ async def test_stickers_reactions(owner, make_client):
     assert r.json()["reactions"] == [{"emoji": "👍", "count": 2, "user_ids": [mb["id"], ma["id"]]}]
     r = await b.post(f"/api/messages/{mid}/react", json={"emoji": "👍"})   # повторно — снять
     assert r.json()["reactions"][0]["count"] == 1
-    assert (await b.post(f"/api/messages/{mid}/react", json={"emoji": "🤡"})).status_code == 422
+    assert (await b.post(f"/api/messages/{mid}/react", json={"emoji": "🤡"})).status_code == 422   # нет в наборе
+    assert (await b.post(f"/api/messages/{mid}/react", json={"emoji": "привет"})).status_code == 422
+    r = await b.post(f"/api/messages/{mid}/react", json={"emoji": "🍕"})   # через «+» — любое из набора
+    assert "🍕" in [x["emoji"] for x in r.json()["reactions"]]
 
 
 async def test_polls(owner, make_client):

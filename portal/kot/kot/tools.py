@@ -220,11 +220,37 @@ async def draft_poll(ctx: Ctx, a: dict) -> str:
     return f"Черновик опроса для «{g['title']} › {t['title']}» готов — автор запроса отправит его кнопкой."
 
 
+async def find_emoji(ctx: Ctx, a: dict) -> str:
+    query = str(a.get("query") or "").strip()
+    if not query:
+        raise ToolError("Нужно слово для поиска.")
+    found = await ctx.portal.find_emoji(query)
+    if not found:
+        return "Ничего не нашлось — попробуйте другое слово (по-русски, например «склад», «деньги», «праздник»)."
+    return "\n".join(f"{e['emoji']} — {e['name']}" for e in found)
+
+
+VS16 = chr(0xFE0F)   # вариант вида эмодзи
+
+
+async def check_icon(ctx: Ctx, icon) -> str | None:
+    """Иконка топика или группы — только эмодзи из набора портала (его видят все одинаково, как на iPhone)."""
+    icon = str(icon or "").strip()
+    if not icon:
+        return None
+    found = await ctx.portal.find_emoji(icon)   # само эмодзи сервер находит точно
+    if not found or found[0]["emoji"].replace(VS16, "") != icon.replace(VS16, ""):
+        raise ToolError(f"«{icon}» нет в наборе эмодзи портала. Найдите подходящее через find_emoji.")
+    return found[0]["emoji"]
+
+
 async def draft_group(ctx: Ctx, a: dict) -> str:
     title, level = str(a.get("title") or "").strip(), int(a.get("level") or 1)
     if not title or level not in (1, 2):
         raise ToolError("Нужны название и уровень 1 или 2.")
-    ctx.house.add_draft(ctx.request, "group", {"title": title, "level": level, "where": "новая группа"}, ctx.requester["id"])
+    icon = await check_icon(ctx, a.get("icon"))
+    ctx.house.add_draft(ctx.request, "group", {"title": title, "level": level, "icon": icon, "where": "новая группа"},
+                        ctx.requester["id"])
     return f"Черновик новой группы «{title}» (уровень {level}) готов — владелец подтвердит кнопкой."
 
 
@@ -234,6 +260,7 @@ async def draft_topic(ctx: Ctx, a: dict) -> str:
         raise ToolError("Нужно название топика.")
     g, _ = await resolve(ctx, a.get("group"), need_topic=False)
     rules = {k: a.get(k) or ([] if k.endswith("tags") else False) for k in ("write_tags", "inbox_tags", "assistant", "loud")}
+    rules["icon"] = await check_icon(ctx, a.get("icon"))
     ctx.house.add_draft(ctx.request, "topic", {"chat_id": g["id"], "title": title, "where": g["title"], **rules},
                         ctx.requester["id"])
     return f"Черновик топика «{title}» в «{g['title']}» готов — администратор подтвердит кнопкой."
@@ -245,6 +272,7 @@ Tool = tuple[Callable[[Ctx, dict], Awaitable[str]], str, dict]
 S = {"type": "string"}
 GROUP = {"type": "string", "description": "группа: название или номер"}
 TOPIC = {"type": "string", "description": "топик: название или номер"}
+ICON = {"type": "string", "description": "эмодзи-иконка из find_emoji, необязательно"}
 
 
 def obj(req: list[str], **props) -> dict:
@@ -264,6 +292,8 @@ BASE: dict[str, Tool] = {
                  obj(["note"], note=S)),
     "forget": (forget, "Удалить заметку из памяти отдела по номеру.", obj(["number"], number={"type": "integer"})),
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
+    "find_emoji": (find_emoji, "Найти эмодзи из набора портала (как на iPhone) по слову по-русски: «склад», «деньги», "
+                   "«праздник». Иконки топиков и групп — только из этого набора.", obj(["query"], query=S)),
 }
 DOCS: dict[str, Tool] = {
     "docs_search": (docs_search, "Поиск в документах компании (подключённые хранилища).",
@@ -282,9 +312,9 @@ PUBLISH: dict[str, Tool] = {
 }
 STRUCTURE: dict[str, Tool] = {
     "draft_group": (draft_group, "Черновик новой группы (создаёт владелец кнопкой).",
-                    obj(["title", "level"], title=S, level={"type": "integer", "description": "1 или 2"})),
+                    obj(["title", "level"], title=S, level={"type": "integer", "description": "1 или 2"}, icon=ICON)),
     "draft_topic": (draft_topic, "Черновик нового топика в группе (создаёт администратор кнопкой).",
-                    obj(["group", "title"], group=GROUP, title=S, write_tags={"type": "array", "items": S},
+                    obj(["group", "title"], group=GROUP, title=S, icon=ICON, write_tags={"type": "array", "items": S},
                         inbox_tags={"type": "array", "items": S}, assistant={"type": "boolean"}, loud={"type": "boolean"})),
 }
 

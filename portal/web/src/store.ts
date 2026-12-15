@@ -22,7 +22,6 @@ interface State {
   peerRead: Record<string, number>;
   typing: Record<string, Typing[]>;
   online: Record<number, boolean>;
-  stickers: { id: string; title: string }[];
   reactions: string[];
   loginCode: { code: string; ip: string; user_agent: string } | null;
 
@@ -50,7 +49,6 @@ export const useStore = create<State>((set, get) => ({
   peerRead: {},
   typing: {},
   online: {},
-  stickers: [],
   reactions: [],
   loginCode: null,
 
@@ -62,8 +60,8 @@ export const useStore = create<State>((set, get) => ({
     set({ company, me, meLoaded: true });
     if (company) document.title = company.name;
     if (me) {
-      const st = await api.get<{ stickers: { id: string; title: string }[]; reactions: string[] }>("/api/stickers");
-      set({ stickers: st.stickers, reactions: st.reactions });
+      const st = await api.get<{ reactions: string[] }>("/api/reactions");
+      set({ reactions: st.reactions });
     }
   },
 

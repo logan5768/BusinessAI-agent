@@ -12,6 +12,7 @@ os.environ.update({
     "PORTAL_DATA_DIR": str(_tmp / "portal"), "DATABASE_URL": f"sqlite+aiosqlite:///{_tmp / 'portal.db'}",
     "PUBLIC_URL": "http://testserver", "COMPANY_CONFIG": str(ROOT / "config" / "company.example.yaml"),
     "PORTAL_WEB_DIR": str(_tmp / "no-web"), "ASSISTANT_TOKEN_1": "kot1-secret", "ASSISTANT_TOKEN_2": "kot2-secret",
+    "EMOJI_DATA": str(ROOT / "server" / "tests" / "emoji_data.json"),
 })
 sys.path.insert(0, str(ROOT / "server"))
 

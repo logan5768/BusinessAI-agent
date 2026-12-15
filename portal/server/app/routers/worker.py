@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import assistant as A
 from .. import chats as C
+from .. import emoji
 from ..company import company
 from ..db import get_session
 from ..hub import hub
@@ -315,13 +316,22 @@ class GroupForm(BaseModel):
     requester_id: int
     title: str
     level: int = Field(1, ge=1, le=2)
+    icon: str | None = None
 
 
 @router.post("/groups")
 async def new_group(form: GroupForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
     await admin_requester(session, w, form.requester_id, owner=True)
     chat = await C.create_group(session, form.title, form.level)
-    return {"id": chat.id, "title": chat.title, "level": chat.level}
+    if form.icon:
+        chat = await C.update_group(session, chat, icon=form.icon)
+    return {"id": chat.id, "title": chat.title, "level": chat.level, "icon": chat.icon}
+
+
+@router.get("/emoji")
+async def find_emoji(q: str, w: Worker = Depends(worker)) -> list[dict]:
+    """Эмодзи из набора портала по слову (по-русски) — для иконок топиков и групп и для ответов."""
+    return emoji.search(q, limit=15)
 
 
 class TopicForm(BaseModel):

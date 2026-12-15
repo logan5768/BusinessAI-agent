@@ -185,7 +185,12 @@ async def test_admin_creates_topic_via_level2(people, make_kot):
 
     async def scenario(prompt, ctx):
         assert "draft_topic" in tools_for(ctx)
-        text, err = await call(ctx, "draft_topic", {"group": "Рабочая группа", "title": "Отгрузки", "loud": True})
+        text, err = await call(ctx, "find_emoji", {"query": "завод"})
+        assert not err and "🏭" in text, text
+        text, err = await call(ctx, "draft_topic", {"group": "Рабочая группа", "title": "Отгрузки", "icon": "🤡"})
+        assert err and "find_emoji" in text                     # эмодзи не из набора портала
+        text, err = await call(ctx, "draft_topic", {"group": "Рабочая группа", "title": "Отгрузки", "loud": True,
+                                                    "icon": "🏭"})
         assert not err, text
         return "Черновик топика готов."
     engines.override = Script(scenario)
@@ -196,5 +201,5 @@ async def test_admin_creates_topic_via_level2(people, make_kot):
     await press(owner, preview["id"], preview["buttons"][0][0]["data"])
     await drain(kot)
     group = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group")
-    titles = [t["title"] for t in (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]]
-    assert "Отгрузки" in titles
+    topics = {t["title"]: t for t in (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]}
+    assert topics["Отгрузки"]["icon"] == "🏭"

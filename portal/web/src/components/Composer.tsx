@@ -5,19 +5,11 @@ import { key, useStore } from "../store";
 import type { Message } from "../types";
 import { compressImage, duration, preview } from "../util";
 import { sendTyping } from "../ws";
-import { Attach, Close, Edit, Mic, Plus, Poll, Reply, Send, Smile, Trash } from "./Icons";
-import { Modal, toast } from "./ui";
+import EmojiPicker from "./EmojiPicker";
+import { Attach, Close, Edit, FileIcon, Image as ImageIcon, Mic, Plus, Poll, Reply, Send, Smile, Trash } from "./Icons";
+import { Menu, MenuItem, Modal, toast } from "./ui";
 
-const EMOJI: [string, string][] = [
-  ["Часто", "😀 😂 🙂 😉 😊 😍 🤔 😎 😅 🙏 👍 👎 👌 👏 🔥 ❤️ ✅ ❌ 🎉 💪"],
-  ["Лица", "😁 😆 🤣 😇 🥰 😘 😋 😜 🤗 🤩 🥳 😏 😐 😑 🙄 😬 😴 😷 🤒 🤯 😳 🥺 😢 😭 😤 😡 🤬 😱 😨 😰"],
-  ["Жесты", "👋 🤝 ✌️ 🤞 👊 ✊ 🙌 👐 🤲 ☝️ 👇 👉 👈 💅 🖐️ ✍️ 🫶"],
-  ["Работа", "💼 📌 📎 📝 📅 📊 📈 📉 📦 🚚 🏭 🔧 🔨 ⚙️ 💡 🖥️ 📱 ☎️ 📧 💰 🧾 ⏰ ⏳ 🗂️ 📁"],
-  ["Разное", "☕ 🍕 🍰 🎂 🎁 🎄 🌟 ⭐ ☀️ 🌧️ ❄️ 🌈 🐱 🐶 🚗 ✈️ 🏠 ⚽ 🎵 💬 ❓ ❗ 💯 🆗"],
-];
-
-function Picker({ onEmoji, onSticker, onClose }: { onEmoji: (e: string) => void; onSticker: (id: string) => void; onClose: () => void }) {
-  const stickers = useStore((s) => s.stickers);
+function Picker({ onEmoji, onClose }: { onEmoji: (e: string) => void; onClose: () => void }) {
   const [tab, setTab] = useState<"emoji" | "stickers">("emoji");
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -25,26 +17,13 @@ function Picker({ onEmoji, onSticker, onClose }: { onEmoji: (e: string) => void;
     return () => window.removeEventListener("keydown", close);
   }, [onClose]);
   return (
-    <div className="picker" onMouseDown={(e) => e.preventDefault()}>
+    <div className="picker">
       <div className="tabs">
         <button className={tab === "emoji" ? "on" : ""} onClick={() => setTab("emoji")}>Эмодзи</button>
         <button className={tab === "stickers" ? "on" : ""} onClick={() => setTab("stickers")}>Стикеры</button>
         <button style={{ flex: "0 0 44px" }} onClick={onClose}><Close width={18} /></button>
       </div>
-      {tab === "emoji" ? (
-        <div className="grid">
-          {EMOJI.map(([cat, list]) => [
-            <div className="cat" key={cat}>{cat}</div>,
-            ...list.split(" ").map((e) => <button key={cat + e} onClick={() => onEmoji(e)}>{e}</button>),
-          ])}
-        </div>
-      ) : (
-        <div className="grid stickers">
-          {stickers.map((s) => (
-            <button key={s.id} title={s.title} onClick={() => onSticker(s.id)}><img src={`/stickers/${s.id}.svg`} alt={s.title} /></button>
-          ))}
-        </div>
-      )}
+      {tab === "emoji" ? <EmojiPicker onSelect={onEmoji} fit /> : <div className="soon">Стикеры — скоро…</div>}
     </div>
   );
 }
@@ -96,6 +75,8 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
   const [recTime, setRecTime] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const mediaInput = useRef<HTMLInputElement>(null);
+  const [attach, setAttach] = useState<{ x: number; y: number } | null>(null);
   const cancelRec = useRef(false);
 
   useEffect(() => {
@@ -168,19 +149,6 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
     }
   }
 
-  async function sendSticker(id: string) {
-    setPicker(false);
-    try {
-      useStore.getState().upsertMessage(await api.post<Message>(`/api/chats/${chatId}/stickers`, {
-        sticker: id, topic_id: topicId, reply_to_id: replyTo?.id ?? null,
-      }));
-      onCancel();
-      onSent();
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  }
-
   async function sendPoll(p: { question: string; options: string[]; anonymous: boolean; multiple: boolean }) {
     setPoll(false);
     try {
@@ -230,12 +198,22 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
   const quoted = editing || replyTo;
   return (
     <div className="composer-wrap" style={{ position: "relative" }}>
-      {picker && <Picker onClose={() => setPicker(false)} onSticker={sendSticker} onEmoji={(e) => {
+      {picker && <Picker onClose={() => setPicker(false)} onEmoji={(e) => {
         const el = area.current;
         const s = el?.selectionStart ?? text.length;
-        setText(text.slice(0, s) + e + text.slice(el?.selectionEnd ?? s));
-        requestAnimationFrame(() => el?.setSelectionRange(s + e.length, s + e.length));
+        setText((t) => t.slice(0, s) + e + t.slice(el?.selectionEnd ?? s));
+        requestAnimationFrame(() => {
+          if (!window.matchMedia("(pointer: coarse)").matches) el?.focus();
+          el?.setSelectionRange(s + e.length, s + e.length);
+        });
       }} />}
+      {attach && (
+        <Menu x={attach.x} y={attach.y} onClose={() => setAttach(null)}>
+          <MenuItem icon={<ImageIcon />} onClick={() => { setAttach(null); mediaInput.current?.click(); }}>Фото или видео</MenuItem>
+          <MenuItem icon={<FileIcon />} onClick={() => { setAttach(null); fileInput.current?.click(); }}>Файл</MenuItem>
+          <MenuItem icon={<Poll />} onClick={() => { setAttach(null); setPoll(true); }}>Опрос</MenuItem>
+        </Menu>
+      )}
       {poll && <PollDialog onSend={sendPoll} onClose={() => setPoll(false)} />}
       {quoted && (
         <div className="composer-extra">
@@ -257,7 +235,7 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
         ) : (
           <>
             <div className="field">
-              <button className="icon-btn" onClick={() => setPicker(!picker)} title="Эмодзи и стикеры"><Smile /></button>
+              <button className="icon-btn" onClick={() => setPicker(!picker)} title="Эмодзи"><Smile /></button>
               <textarea ref={area} rows={1} placeholder="Сообщение" value={text}
                 onChange={(e) => { setText(e.target.value); sendTyping(chatId, topicId); }}
                 onKeyDown={(e) => {
@@ -275,15 +253,17 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
                   }
                 }} />
               {!editing && (
-                <>
-                  <button className="icon-btn" onClick={() => setPoll(true)} title="Опрос"><Poll /></button>
-                  <button className="icon-btn" onClick={() => fileInput.current?.click()} title="Файл или фото"><Attach /></button>
-                </>
+                <button className="icon-btn" title="Фото, файл или опрос" onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setAttach({ x: r.right - 220, y: r.top - 160 });
+                }}><Attach /></button>
               )}
-              <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
-                sendFiles([...(e.target.files || [])].slice(0, 10));
-                e.target.value = "";
-              }} />
+              {[mediaInput, fileInput].map((ref, i) => (
+                <input key={i} ref={ref} type="file" multiple hidden accept={i === 0 ? "image/*,video/*" : undefined} onChange={(e) => {
+                  sendFiles([...(e.target.files || [])].slice(0, 10));
+                  e.target.value = "";
+                }} />
+              ))}
             </div>
             {text.trim() || editing ? (
               <button className="send-btn" onClick={sendText} disabled={busy} title="Отправить"><Send /></button>

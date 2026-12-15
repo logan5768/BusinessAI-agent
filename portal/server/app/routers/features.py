@@ -1,4 +1,4 @@
-"""Вложения и файлы, стикеры, реакции, опросы, закрепы, пересылка, поиск."""
+"""Вложения и файлы, реакции, опросы, закрепы, пересылка, поиск."""
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -7,12 +7,11 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import chats as C
-from .. import media
+from .. import emoji, media
 from ..db import get_session
 from ..deps import current_user
 from ..hub import hub
 from ..models import Attachment, ChatMember, Message, Pin, PollVote, Reaction, Topic, User
-from ..stickers import REACTIONS, STICKERS
 from ..storage import storage
 
 router = APIRouter(prefix="/api", tags=["features"])
@@ -82,30 +81,16 @@ async def get_file(attachment_id: int, thumb: bool = False, download: bool = Fal
 
 # --- стикеры ---------------------------------------------------------------------------------
 
-@router.get("/stickers")
-async def stickers() -> dict:
-    return {"stickers": [{"id": k, "title": v} for k, v in STICKERS.items()], "reactions": list(REACTIONS)}
-
-
-class StickerForm(BaseModel):
-    sticker: str
-    topic_id: int | None = None
-    reply_to_id: int | None = None
-
-
-@router.post("/chats/{chat_id}/stickers")
-async def send_sticker(chat_id: int, form: StickerForm, user: User = Depends(current_user),
-                       session: AsyncSession = Depends(get_session)) -> dict:
-    if form.sticker not in STICKERS:
-        raise HTTPException(422, "Нет такого стикера")
-    chat = await C.membership(session, user, chat_id)
-    topic = await C.get_topic(session, chat, form.topic_id)
-    msg = await C.send_message(session, user, chat, topic, kind="sticker", reply_to_id=form.reply_to_id,
-                               extra={"sticker": form.sticker})
-    return await payload(session, msg, user)
-
-
 # --- реакции --------------------------------------------------------------------------------
+
+# быстрые реакции в меню сообщения; через «+» — любое эмодзи из набора портала
+REACTIONS = ("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "👏", "✅", "🎉")
+
+
+@router.get("/reactions")
+async def reactions() -> dict:
+    return {"reactions": list(REACTIONS)}
+
 
 class ReactForm(BaseModel):
     emoji: str
@@ -114,7 +99,7 @@ class ReactForm(BaseModel):
 @router.post("/messages/{message_id}/react")
 async def react(message_id: int, form: ReactForm, user: User = Depends(current_user),
                 session: AsyncSession = Depends(get_session)) -> dict:
-    if form.emoji not in REACTIONS:
+    if form.emoji not in REACTIONS and not emoji.known(form.emoji):
         raise HTTPException(422, "Нет такой реакции")
     msg, chat, topic = await visible_message(session, user, message_id)
     existing = await session.get(Reaction, (msg.id, user.id, form.emoji))

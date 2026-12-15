@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { loadEmoji } from "./emoji";
 import "./styles.css";
 
 function applyTheme() {
@@ -15,6 +16,7 @@ function applyTheme() {
   else document.documentElement.setAttribute("data-theme", theme);
 }
 applyTheme();
+loadEmoji();
 window.addEventListener("portal:theme", applyTheme);
 
 if ("serviceWorker" in navigator) {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, qs } from "../api";
+import { Emojify } from "../emoji";
 import { useStore } from "../store";
 import type { ChatSummary, Message, UserBrief } from "../types";
 import { listTime, preview } from "../util";
@@ -33,7 +34,7 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
         <div className="line">
           <span className="name">
             {(c.kind === "group" || c.kind === "assistant") && c.level > 1 && <Lock width={14} height={14} />}
-            {c.title}
+            <Emojify text={c.title} />
           </span>
           <span className="meta">{listTime(lm?.created_at)}</span>
         </div>
@@ -42,7 +43,7 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
             {lm ? (
               <>
                 {lm.sender && c.kind === "group" ? `${lm.sender}: ` : ""}
-                {preview(lm.kind, lm.text)}
+                <Emojify text={preview(lm.kind, lm.text)} />
               </>
             ) : c.kind === "assistant" ? "Напишите задачу" : "Нет сообщений"}
           </span>

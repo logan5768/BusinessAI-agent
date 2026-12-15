@@ -1,0 +1,415 @@
+"""Демо-режим (PORTAL_DEMO=1): пустой портал наполняется сотрудниками и перепиской, которая
+показывает все возможности — топики, ответы, правки, фото, видео, голосовые, файлы, опросы,
+реакции, закрепы, пересылку, приём документов, личные чаты, группу второго уровня и ИИ помощника.
+Вход без QR: на первом экране выбирается сотрудник. ИИ помощник в демо отвечает заготовкой.
+
+Демо запускается отдельным порталом со своей базой (deploy/docker-compose.demo.yml).
+"""
+
+import asyncio
+import io
+import logging
+import random
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from fastapi import UploadFile
+from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
+
+from . import chats as C
+from . import db, media
+from .models import Chat, ChatMember, Message, Pin, PollVote, Reaction, Topic, User, now
+from .settings import settings
+
+log = logging.getLogger(__name__)
+
+# имя, фамилия, отдел, особые теги, уровень доступа, роль, кто это (для экрана входа)
+PEOPLE = [
+    ("Анна", "Соколова", "Офис", ["Руководитель"], 2, "owner", "Руководитель, владелец портала"),
+    ("Игорь", "Лебедев", "Производство", [], 1, "admin", "Мастер цеха, администратор"),
+    ("Мария", "Ковалёва", "Продажи", [], 1, "member", "Менеджер по продажам"),
+    ("Дмитрий", "Орлов", "Склад", [], 1, "member", "Кладовщик"),
+    ("Елена", "Морозова", "Офис", ["Документы"], 2, "member", "Документы и оплаты, второй уровень доступа"),
+    ("Сергей", "Павлов", "Производство", [], 1, "member", "Оператор станка"),
+]
+
+
+def people_payload(users: list[User]) -> list[dict]:
+    about = {f"{p[0]} {p[1]}": p[6] for p in PEOPLE}
+    return [{"id": u.id, "name": u.full_name, "department": u.department, "tags": u.tags, "level": u.level,
+             "role": u.role, "about": about.get(u.full_name, "")} for u in users]
+
+
+async def demo_people(session: AsyncSession) -> list[User]:
+    names = [f"{p[0]} {p[1]}" for p in PEOPLE]
+    users = (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False)))).all()
+    return sorted([u for u in users if u.full_name in names], key=lambda u: names.index(u.full_name))
+
+
+# --- картинки, документы, голос и видео для демо -------------------------------------------------
+
+def _font(size: int):
+    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf"):
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def picture(caption: str, top: tuple, bottom: tuple, scene: str, size=(1280, 960)) -> bytes:
+    """Простая иллюстрация: градиент, предметы сцены и подпись."""
+    w, h = size
+    im = Image.new("RGB", size)
+    d = ImageDraw.Draw(im)
+    for y in range(h):
+        k = y / h
+        d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - k) + bottom[i] * k) for i in range(3)))
+    rnd = random.Random(caption)
+    if scene == "boards":          # стопки панелей
+        for s in range(3):
+            x0 = 120 + s * 360
+            for i in range(9):
+                y0 = 760 - i * 52
+                shade = 200 - i * 6 + rnd.randint(-8, 8)
+                d.rounded_rectangle([x0, y0, x0 + 300, y0 + 44], 6, fill=(shade, int(shade * 0.78), int(shade * 0.55)),
+                                    outline=(90, 60, 40), width=2)
+    elif scene == "swatches":      # образцы цвета
+        colors = [(229, 57, 53), (251, 140, 0), (253, 216, 53), (67, 160, 71), (30, 136, 229), (142, 36, 170)]
+        for i, c in enumerate(colors):
+            x0, y0 = 110 + (i % 3) * 370, 180 + (i // 3) * 330
+            d.rounded_rectangle([x0, y0, x0 + 320, y0 + 280], 28, fill=c, outline=(255, 255, 255), width=6)
+    elif scene == "shelves":       # стеллажи склада
+        for r in range(4):
+            y0 = 160 + r * 190
+            d.rectangle([80, y0 + 150, w - 80, y0 + 165], fill=(70, 80, 95))
+            for b in range(rnd.randint(4, 7)):
+                bw = rnd.randint(110, 170)
+                x0 = 100 + b * 175
+                if x0 + bw > w - 100:
+                    break
+                d.rectangle([x0, y0 + 150 - rnd.randint(70, 130), x0 + bw, y0 + 150], fill=(196, 160, 110),
+                            outline=(120, 90, 60), width=3)
+    elif scene == "box":           # упакованная продукция
+        d.polygon([(640, 220), (980, 360), (640, 500), (300, 360)], fill=(214, 178, 128))
+        d.polygon([(300, 360), (640, 500), (640, 820), (300, 680)], fill=(184, 146, 98))
+        d.polygon([(640, 500), (980, 360), (980, 680), (640, 820)], fill=(160, 124, 80))
+        d.line([(470, 290), (810, 430)], fill=(240, 220, 190), width=18)
+    if caption:
+        f = _font(54)
+        box = d.textbbox((0, 0), caption, font=f)
+        tw = box[2] - box[0]
+        d.rounded_rectangle([(w - tw) / 2 - 30, 40, (w + tw) / 2 + 30, 130], 24, fill=(255, 255, 255))
+        d.text(((w - tw) / 2, 52), caption, font=f, fill=(30, 40, 50))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=86)
+    return buf.getvalue()
+
+
+def pdf(title: str, lines: list[str]) -> bytes:
+    im = Image.new("RGB", (1240, 1754), "white")
+    d = ImageDraw.Draw(im)
+    d.text((100, 110), title, font=_font(52), fill=(20, 30, 40))
+    d.line([(100, 200), (1140, 200)], fill=(51, 144, 236), width=6)
+    f = _font(32)
+    for i, line in enumerate(lines):
+        d.text((100, 260 + i * 62), line, font=f, fill=(50, 60, 70))
+    buf = io.BytesIO()
+    im.save(buf, "PDF", resolution=150)
+    return buf.getvalue()
+
+
+def _ffmpeg(args: list[str], suffix: str) -> bytes | None:
+    if not shutil.which("ffmpeg"):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / f"out{suffix}"
+        try:
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args, str(out)], check=True, timeout=60)
+            return out.read_bytes()
+        except (subprocess.SubprocessError, OSError) as e:
+            log.info("demo: ffmpeg failed: %s", e)
+            return None
+
+
+def voice(seconds: float) -> bytes | None:
+    # «голос»: тон с переливами — показывает плеер голосовых
+    return _ffmpeg(["-f", "lavfi", "-i", f"sine=frequency=190:duration={seconds}",
+                    "-af", "vibrato=f=5:d=0.6,tremolo=f=3:d=0.7,volume=0.4", "-c:a", "libopus", "-b:a", "32k"], ".webm")
+
+
+def video(seconds: float) -> bytes | None:
+    for src in (f"gradients=size=960x540:duration={seconds}:speed=0.03", f"testsrc2=size=960x540:duration={seconds}"):
+        data = _ffmpeg(["-f", "lavfi", "-i", src, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"], ".mp4")
+        if data:
+            return data
+    return None
+
+
+# --- сценарий ------------------------------------------------------------------------------------
+
+class Writer:
+    """Пишет сообщения от лица сотрудников, двигая «часы» вперёд — у переписки реальное время."""
+
+    def __init__(self, session: AsyncSession, start: datetime):
+        self.s, self.t = session, start
+        self.rnd = random.Random(7)
+
+    def later(self, minutes: tuple[int, int] = (3, 25)) -> datetime:
+        self.t += timedelta(minutes=self.rnd.randint(*minutes))
+        return self.t
+
+    def next_day(self, hour: int = 9) -> None:
+        self.t = (self.t + timedelta(days=1)).replace(hour=hour, minute=self.rnd.randint(0, 20))
+
+    async def say(self, user: User, chat: Chat, topic: Topic | None, text: str = "", **kw) -> Message:
+        msg = await C.send_message(self.s, user, chat, topic, text=text, check=False, run_hooks=False, **kw)
+        msg.created_at = self.later()
+        chat.last_message_at = msg.created_at
+        await self.s.commit()
+        return msg
+
+    async def files(self, user: User, chat: Chat, topic: Topic | None, items: list[tuple[str, str, bytes | None]],
+                    text: str = "", voice_secs: float | None = None, **kw) -> Message | None:
+        level = await C.storage_level(self.s, chat)
+        atts = []
+        for i, (name, mime, data) in enumerate(items):
+            if not data:
+                continue
+            up = UploadFile(file=io.BytesIO(data), filename=name, headers=Headers({"content-type": mime}))
+            atts.append(await media.accept(up, level, user.id, voice=voice_secs is not None, duration=voice_secs, position=i))
+        if not atts:
+            return await self.say(user, chat, topic, text, **kw) if text else None
+        return await self.say(user, chat, topic, text, kind="media", attachments=atts, **kw)
+
+    async def react(self, msg: Message, pairs: list[tuple[User, str]]) -> None:
+        for u, e in pairs:
+            self.s.add(Reaction(message_id=msg.id, user_id=u.id, emoji=e))
+        await self.s.commit()
+
+    async def poll(self, user: User, chat: Chat, topic: Topic, question: str, options: list[str],
+                   votes: list[tuple[User, list[int]]], anonymous=False, multiple=False) -> Message:
+        msg = await self.say(user, chat, topic, question, kind="poll",
+                             extra={"options": options, "anonymous": anonymous, "multiple": multiple, "closed": False})
+        for u, opts in votes:
+            for o in opts:
+                self.s.add(PollVote(message_id=msg.id, user_id=u.id, option=o))
+        await self.s.commit()
+        return msg
+
+    async def pin(self, msg: Message, by: User) -> None:
+        self.s.add(Pin(message_id=msg.id, chat_id=msg.chat_id, topic_id=msg.topic_id or 0, pinned_by=by.id))
+        await self.s.commit()
+
+
+async def _topic(session: AsyncSession, chat: Chat, title: str) -> Topic:
+    t = await session.scalar(select(Topic).where(Topic.chat_id == chat.id, Topic.title == title))
+    if t is None:
+        t = await C.create_topic(session, chat, title)
+    return t
+
+
+async def _read_all(session: AsyncSession, users: list[User]) -> None:
+    """Всё написанное до этого момента прочитано — непрочитанным останется только свежее."""
+    rows = (await session.execute(select(Message.chat_id, func.coalesce(Message.topic_id, 0), func.max(Message.id))
+                                  .group_by(Message.chat_id, func.coalesce(Message.topic_id, 0)))).all()
+    for u in users:
+        member = set((await session.scalars(select(ChatMember.chat_id).where(ChatMember.user_id == u.id))).all())
+        for chat_id, topic_id, last in rows:
+            if chat_id in member:
+                rs = await C.read_state(session, u.id, chat_id, topic_id)
+                rs.last_read_id = max(rs.last_read_id or 0, last)
+    await session.commit()
+
+
+async def seed_demo(session: AsyncSession) -> bool:
+    """Наполнить пустой портал. Если сотрудники уже есть — ничего не делает."""
+    exists = await session.scalar(select(func.count()).select_from(User).where(User.assistant_level.is_(None)))
+    if exists:
+        return False
+    log.info("demo: seeding")
+    users: dict[str, User] = {}
+    for first, last, dept, tags, level, role, _ in PEOPLE:
+        u = User(first_name=first, last_name=last, department=dept, tags=tags, level=level, role=role)
+        session.add(u)
+        await session.flush()
+        await C.sync_user_groups(session, u)
+        users[first] = u
+    await session.commit()
+    anna, igor, maria, dima, elena, sergey = (users[n] for n in ("Анна", "Игорь", "Мария", "Дмитрий", "Елена", "Сергей"))
+
+    groups = (await session.scalars(select(Chat).where(Chat.kind == "group").order_by(Chat.position))).all()
+    main = next(g for g in groups if g.level == 1)
+    second = next((g for g in groups if g.level == 2), None)
+    t = {title: await _topic(session, main, title) for title in
+         ("Общий", "Оповещения", "Документы", "Продажи", "Производство", "Склад", "Офис", "Кот ИИ")}
+    ideas = await C.create_topic(session, main, "Идеи и предложения", icon="💡")
+    bot1, bot2 = await C.assistant_user(session, 1), await C.assistant_user(session, 2)
+
+    start = (datetime.now().astimezone() - timedelta(days=3)).replace(hour=9, minute=2, second=0, microsecond=0)
+    w = Writer(session, start)
+
+    # день 1 -------------------------------------------------------------------------------------
+    hello = await w.say(maria, main, t["Общий"], "Всем доброе утро! ☕️")
+    await w.react(hello, [(dima, "👍"), (sergey, "❤️"), (anna, "👍")])
+    ann = await w.say(anna, main, t["Оповещения"],
+                      "Коллеги, в пятницу в 16:00 общее собрание в переговорной.\n"
+                      "Повестка: план на январь и новогодний праздник 🎄\nПрисутствие всех отделов обязательно.")
+    await w.react(ann, [(igor, "👍"), (maria, "👍"), (dima, "👍"), (elena, "🙏"), (sergey, "🎉")])
+    await w.pin(ann, anna)
+    order = await w.files(maria, main, t["Продажи"], [("Образец.jpg", "image/jpeg",
+                          picture("Образец: панель 18 мм", (250, 236, 214), (214, 180, 140), "boards"))],
+                          "Клиент согласовал образец 👆 Заказ 120 шт., срок — 20-е число.")
+    await w.say(igor, main, t["Продажи"], "Принято, ставлю в план на понедельник.", reply_to_id=order.id)
+    await w.files(maria, main, t["Продажи"], [("Коммерческое предложение.pdf", "application/pdf",
+                  pdf("Коммерческое предложение", ["Панель 18 мм — 120 шт.", "Покраска — 2 цвета",
+                                                   "Срок изготовления — 10 рабочих дней", "Доставка — включена"]))])
+    await w.files(maria, main, t["Продажи"], [("voice.webm", "audio/webm", voice(7))], voice_secs=7.0)
+    trolley = await w.say(dima, main, t["Общий"], "Кто брал тележку со склада? Верните, пожалуйста 🙏")
+    ok = await w.say(sergey, main, t["Общий"], "Я, через 10 минут привезу", reply_to_id=trolley.id)
+    thanks = await w.say(dima, main, t["Общий"], "Спасибо!", reply_to_id=ok.id)
+    thanks.text, thanks.edited_at = "Спасибо! Поставь у ворот №2", w.later((1, 2))
+    oops = await w.say(sergey, main, t["Общий"], "не туда написал")
+    oops.deleted_at = w.later((1, 1))
+    await session.commit()
+    rest = await w.say(dima, main, t["Склад"], "Остатки на сегодня — в файле. Плиты 18 мм заканчиваются.")
+    await w.files(dima, main, t["Склад"], [("Остатки.csv", "text/csv",
+                  "Материал;Остаток;Ед.\nПлита 18 мм;14;лист\nПлита 10 мм;52;лист\nКраска белая;9;кг\nКромка;340;м\n".encode())],
+                  reply_to_id=rest.id)
+    await w.say(maria, main, t["Склад"], "Дима, для заказа на 120 шт. плит хватит? Нужно 30 листов.")
+    fwd = await w.say(dima, main, t["Офис"],
+                      "Клиент согласовал образец 👆 Заказ 120 шт., срок — 20-е число.",
+                      forward={"from": maria.full_name, "chat": f"{main.title} › Продажи"})
+    await w.say(dima, main, t["Офис"], "Елена, нужно заказать 20 листов плиты 18 мм под этот заказ.", reply_to_id=fwd.id)
+
+    # день 2 -------------------------------------------------------------------------------------
+    w.next_day()
+    await w.say(igor, main, t["Производство"], "Доброе утро! Сегодня запускаем заказ на 120 панелей. Сергей — на станке №1.")
+    await w.files(igor, main, t["Производство"], [("Станок.mp4", "video/mp4", video(5))], "Новый станок в работе 💪")
+    album = await w.files(sergey, main, t["Производство"], [
+        (f"Партия {i}.jpg", "image/jpeg", picture(cap, top, bottom, scene)) for i, (cap, top, bottom, scene) in enumerate([
+            ("Первая партия", (235, 242, 250), (180, 200, 225), "boards"),
+            ("Покраска", (245, 245, 245), (210, 215, 222), "swatches"),
+            ("Упаковано", (242, 236, 226), (205, 190, 165), "box")], 1)], "Первые 40 штук готовы ✅")
+    await w.react(album, [(igor, "🔥"), (maria, "🔥"), (anna, "👏")])
+    shifts = await w.poll(igor, main, t["Производство"], "Какие смены удобнее на следующей неделе?",
+                          ["Утро 8:00–16:00", "День 12:00–20:00", "Без разницы"],
+                          [(sergey, [0]), (igor, [0, 1])], multiple=True)
+    await w.pin(shifts, igor)
+    party = await w.poll(anna, main, t["Оповещения"], "Когда удобнее провести новогодний праздник?",
+                         ["26 декабря", "27 декабря", "28 декабря"],
+                         [(igor, [1]), (maria, [1]), (dima, [0]), (sergey, [1])], anonymous=True)
+    await w.react(party, [(maria, "🎉"), (elena, "🎉")])
+    bill = await w.files(maria, main, t["Документы"], [("Счёт поставщика.pdf", "application/pdf",
+                  pdf("Счёт № 418", ["Плита 18 мм — 20 листов", "Сумма — 86 400 ₽", "Оплатить до 18 числа"]))],
+                  "Счёт от поставщика плит — видят только я и ответственные за документы")
+    await w.say(elena, main, t["Документы"], "Получила, оплачу сегодня ✅", reply_to_id=bill.id)
+    await w.say(sergey, main, t["Кот ИИ"], "Кот, сколько панелей ещё осталось сделать по заказу на 120 штук?")
+    await w.say(bot1, main, t["Кот ИИ"], "По переписке в «Производстве»: готово 40 из 120 — осталось 80 панелей. "
+                                          "При текущем темпе это ещё два дня работы станка №1. 🛠️")
+    idea = await w.say(dima, main, ideas, "Предлагаю подписать стеллажи QR-кодами — будет быстрее искать материал 📦")
+    await w.react(idea, [(anna, "👍"), (igor, "👍"), (elena, "🔥")])
+    await w.say(anna, main, ideas, "Хорошая идея! Дмитрий, посчитай, сколько нужно наклеек 👍", reply_to_id=idea.id)
+    await w.say(maria, main, t["Общий"], "@Игорь Лебедев, клиент просит фото готовой партии — пришлёшь?")
+    await w.say(igor, main, t["Общий"], "😂")
+    await w.say(igor, main, t["Общий"], "Шучу, уже отправил в «Производство» 🙂")
+    await w.say(elena, main, t["Офис"], "Напоминаю: до 25 числа сдать отчёты по командировкам 🧾")
+
+    # группа второго уровня ------------------------------------------------------------------------
+    if second is not None:
+        g2 = await _topic(session, second, "Общий")
+        a2 = await session.scalar(select(Topic).where(Topic.chat_id == second.id, Topic.assistant.is_(True)))
+        await w.say(anna, second, g2, "Елена, подготовь, пожалуйста, сводку по расходам за квартал к пятнице.")
+        await w.files(elena, second, g2, [("Сводка за квартал.pdf", "application/pdf",
+                      pdf("Сводка расходов за квартал", ["Материалы — 1 240 000 ₽", "Зарплата — 2 100 000 ₽",
+                                                         "Аренда — 450 000 ₽", "Прочее — 180 000 ₽"]))],
+                      "Готово. Расходы на материалы выросли на 8% — из-за плиты.")
+        if a2 is not None and bot2 is not None:
+            await w.say(anna, second, a2, "Кот, сравни расходы на материалы с прошлым кварталом.")
+            await w.say(bot2, second, a2, "По сводке Елены: материалы — 1 240 000 ₽, в прошлом квартале — 1 148 000 ₽. "
+                                          "Рост на 8%, основная причина — подорожание плиты 18 мм. "
+                                          "Эти данные видны только помощнику второго уровня 🔒")
+
+    # личные чаты --------------------------------------------------------------------------------------
+    dm1 = await C.dm_chat(session, anna, igor)
+    await w.say(anna, dm1, None, "Игорь, зайди, пожалуйста, после обеда — обсудим график на январь.")
+    await w.say(igor, dm1, None, "Хорошо, буду в 14:00 👍")
+    dm2 = await C.dm_chat(session, maria, dima)
+    await w.files(dima, dm2, None, [("Упаковка.jpg", "image/jpeg",
+                  picture("Так упаковываем?", (240, 236, 230), (200, 188, 170), "box"))], "Мария, так упаковываем?")
+    await w.say(maria, dm2, None, "Да, отлично! Только добавь уголки 🙏")
+
+    # чаты с ИИ помощником -------------------------------------------------------------------------
+    for u, ask, answer in [
+        (anna, "Подготовь пост в «Оповещения»: в пятницу короткий день, до 16:00.",
+         "📝 Черновик поста → Оповещения\n\nКоллеги, в эту пятницу у нас короткий день — работаем до 16:00. "
+         "Хороших выходных! 🎄\n\nВ рабочем портале здесь кнопки «Отправить», «Изменить» и «Отмена»."),
+        (maria, "Какие заказы сейчас в работе?",
+         "По переписке: заказ на 120 панелей (срок — 20-е), готово 40 штук. Плиту 18 мм нужно докупить — "
+         "Дмитрий написал об этом в «Складе»."),
+        (dima, "Сколько плиты 18 мм осталось?", "В последнем файле «Остатки.csv»: 14 листов. Под заказ нужно 30."),
+        (sergey, "Когда собрание?", "В пятницу в 16:00 в переговорной — сообщение закреплено в «Оповещениях» 📌"),
+        (igor, "Напомни, кто голосовал в опросе про смены", "Сергей — утро, Игорь — утро и день. Остальные пока не голосовали."),
+        (elena, "Какие счета пришли за неделю?", "В «Документах»: счёт № 418 от поставщика плит на 86 400 ₽, оплатить до 18 числа."),
+    ]:
+        chat = await session.scalar(select(Chat).where(Chat.key == f"assistant:{u.id}"))
+        bot = await session.get(User, next(m for m in (await C.chat_member_ids(session, chat.id)) if m != u.id))
+        await w.say(u, chat, None, ask)
+        await w.say(bot, chat, None, answer)
+
+    main_pinned = t["Оповещения"]
+    main_pinned.pinned_at = now()
+    await session.commit()
+    await _read_all(session, list(users.values()))
+
+    # свежее — непрочитанное -----------------------------------------------------------------------------
+    w.t = datetime.now().astimezone() - timedelta(minutes=40)
+    await w.say(igor, main, t["Производство"], "Станок №2 на профилактике до обеда, работаем на первом 🔧")
+    await w.say(maria, main, t["Продажи"], "Новый заказ: 60 полок, образцы пришлю после обеда")
+    await w.say(dima, main, t["Склад"], "Плиту привезли, 20 листов принял ✅")
+    log.info("demo: ready")
+    return True
+
+
+# --- ИИ помощник в демо отвечает заготовкой ---------------------------------------------------------
+
+DEMO_ANSWER = ("Это демо-режим, поэтому отвечаю заготовкой 🙂\n\nВ рабочем портале я читаю переписку и файлы "
+               "своего уровня доступа, отвечаю на вопросы, ищу документы, готовлю посты, опросы и новые топики "
+               "(отправляются только после подтверждения кнопкой).")
+
+
+async def _answer(chat_id: int, topic_id: int | None, reply_to: int, level: int) -> None:
+    await asyncio.sleep(1.2)
+    async with db.Session() as session:
+        chat = await session.get(Chat, chat_id)
+        topic = await session.get(Topic, topic_id) if topic_id else None
+        bot = await C.assistant_user(session, level)
+        if chat is not None and bot is not None:
+            await C.send_message(session, bot, chat, topic, text=DEMO_ANSWER, reply_to_id=reply_to,
+                                 check=False, run_hooks=False)
+
+
+_tasks: set = set()
+
+
+async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Topic | None) -> None:
+    sender = await session.get(User, msg.sender_id) if msg.sender_id else None
+    if sender is None or sender.assistant_level is not None or msg.kind == "service":
+        return
+    if chat.kind == "assistant":
+        level = chat.level
+    elif topic is not None and topic.assistant and chat.kind == "group":
+        level = chat.level
+    else:
+        return
+    task = asyncio.create_task(_answer(chat.id, topic.id if topic else None, msg.id, level))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+if settings.demo:
+    C.message_hooks.append(on_message)

@@ -5,13 +5,14 @@ import { useStore } from "../store";
 import type { Attachment, Message } from "../types";
 import { colorFor, duration, fileSize, time } from "../util";
 import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
+import { Emoji, Emojify, onlyEmoji } from "../emoji";
 import { Avatar, toast, useLongPress } from "./ui";
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
 
 function linkify(text: string): ReactNode[] {
   return text.split(URL_RE).map((part, i) =>
-    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : part,
+    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : <Emojify key={i} text={part} />,
   );
 }
 
@@ -165,7 +166,7 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
   const media = m.attachments.filter((a) => a.kind === "photo" || a.kind === "video");
   const files = m.attachments.filter((a) => a.kind === "file");
   const voices = m.attachments.filter((a) => a.kind === "voice");
-  const sticker = m.kind === "sticker" ? String(m.extra?.sticker || "") : "";
+  const jumbo = m.kind === "text" && !m.reply_to && !m.forward ? onlyEmoji(m.text) : 0;
   const mediaOnly = media.length > 0 && !m.text && !files.length && !voices.length && !m.reply_to && !m.forward;
   const deleted = m.kind === "deleted";
 
@@ -193,8 +194,8 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
             locked={(m.sender.assistant_level || 0) > 1} />}
         </div>
       )}
-      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${sticker ? "sticker" : ""} ${highlight ? "highlight" : ""}`} {...press}>
-        {showSender && !out && m.sender && !sticker && !mediaOnly && (
+      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""}`} {...press}>
+        {showSender && !out && m.sender && !mediaOnly && (
           <div className="sender" style={{ color: colorFor(m.sender.id) }}>
             {m.sender.name}
             {m.sender.tags?.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}> · {m.sender.tags[0]}</span> : null}
@@ -204,7 +205,7 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
         {m.reply_to && !deleted && (
           <div className="quote" onClick={() => onQuote(m.reply_to!.id)}>
             <b>{m.reply_to.sender}</b>
-            <span>{m.reply_to.text || "Сообщение"}</span>
+            <span><Emojify text={m.reply_to.text || "Сообщение"} /></span>
           </div>
         )}
         {deleted ? (
@@ -212,19 +213,19 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
         ) : (
           <>
             {media.length > 0 && <Photos items={media} onOpen={(a) => onOpenMedia(a, media)} />}
-            {sticker && <img className="sticker-img" src={`/stickers/${sticker}.svg`} alt="стикер" />}
+            {m.kind === "sticker" && <span className="text muted"><i>Стикер</i></span>}
             {voices.map((a) => <Voice key={a.id} a={a} seed={a.id} />)}
             {files.map((a) => <FileCard key={a.id} a={a} />)}
             {m.kind === "poll" && m.poll && <PollView m={m} />}
-            {m.kind !== "poll" && m.text && <span className="text">{linkify(m.text)}</span>}
+            {m.kind !== "poll" && m.text && <span className={`text ${jumbo && jumbo <= 3 ? `jumbo${jumbo}` : ""}`}>{linkify(m.text)}</span>}
           </>
         )}
-        {mediaOnly || sticker ? <Stamp m={m} out={out} read={read} overlay /> : <Stamp m={m} out={out} read={read} />}
+        {mediaOnly ? <Stamp m={m} out={out} read={read} overlay /> : <Stamp m={m} out={out} read={read} />}
         {m.reactions.length > 0 && (
           <div className="reactions" style={{ clear: "both" }}>
             {m.reactions.map((r) => (
               <button key={r.emoji} className={`reaction ${me && r.user_ids.includes(me.id) ? "mine" : ""}`} onClick={() => react(r.emoji)}>
-                {r.emoji} {r.count}
+                <Emoji e={r.emoji} size={18} /> {r.count}
               </button>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 
+import { Emoji } from "../emoji";
 import { colorFor, initials } from "../util";
 
 const LockGlyph = () => (
@@ -18,7 +19,7 @@ export function Avatar({ id, name, size = 48, online, emoji, locked }: {
   const style = { width: size, height: size, "--c": colorFor(id) } as CSSProperties;
   return (
     <div className={`avatar ${emoji ? "emoji-tile" : "solid"}`} style={style}>
-      {emoji ? <span style={{ fontSize: size * 0.54 }}>{emoji}</span> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
+      {emoji ? <Emoji e={emoji} size={Math.round(size * 0.62)} /> : <span style={{ fontSize: size * 0.38 }}>{initials(name)}</span>}
       {online && <i className="online" />}
       {locked && <LockBadge size={size} />}
     </div>
@@ -28,8 +29,8 @@ export function Avatar({ id, name, size = 48, online, emoji, locked }: {
 const DEPT_COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#00acc1", "#1e88e5", "#8e24aa", "#d81b60",
   "#6d4c41", "#546e7a", "#7cb342", "#3949ab"];
 
-/** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи на мягком
- *  цветном фоне (или первая буква, если эмодзи нет). */
+/** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи iPhone
+ *  (или первая буква на цветном фоне, если эмодзи нет). */
 export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
   topic: { id: number; title: string; icon?: string | null; dept?: number | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
   size?: number; assistantEmoji?: string; level?: number;
@@ -46,12 +47,14 @@ export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
       </div>
     );
   }
-  const emoji = topic.icon || (topic.loud ? "📢" : topic.inbox ? "📥" : topic.assistant ? assistantEmoji || "🤖" : "");
+  const emoji = topic.icon || (topic.loud ? "📢" : topic.inbox ? "📥" : "");
+  if (emoji) {
+    return <div className="topic-icon" style={{ width: size, height: size }}><Emoji e={emoji} size={Math.round(size * 0.72)} /></div>;
+  }
   const style = { width: size, height: size, "--c": colorFor(topic.id * 7 + 3) } as CSSProperties;
   return (
-    <div className={`topic-icon tile ${emoji ? "" : "solid"}`} style={style}>
-      {emoji ? <span style={{ fontSize: size * 0.5 }}>{emoji}</span>
-        : <b style={{ fontSize: size * 0.42 }}>{(topic.title.trim()[0] || "#").toUpperCase()}</b>}
+    <div className="topic-icon tile solid" style={style}>
+      <b style={{ fontSize: size * 0.42 }}>{(topic.title.trim()[0] || "#").toUpperCase()}</b>
     </div>
   );
 }

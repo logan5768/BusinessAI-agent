@@ -1,11 +1,13 @@
 import hashlib
+import os
 import secrets
 import time
 from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request
 
-COOKIE = "sid"
+# имя cookie входа; у демо-портала своё, чтобы на одном адресе он не выходил из рабочего портала
+COOKIE = os.environ.get("SESSION_COOKIE") or "sid"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # больше года: устройство остаётся в портале, пока его не завершат
 
 

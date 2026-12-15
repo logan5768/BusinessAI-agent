@@ -6,9 +6,10 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import assistant, chats, db, push  # noqa: F401 — push и assistant регистрируют обработчики сообщений
+from . import assistant, chats, db, demo, push  # noqa: F401 — регистрируют обработчики сообщений
 from .company import company
 from .routers import admin, auth
+from .routers import demo as demo_router
 from .routers import chats as chats_router
 from .routers import features, notify, worker
 from .settings import settings
@@ -25,6 +26,8 @@ async def startup() -> None:
     await db.create_all()
     async with db.Session() as session:
         await chats.seed(session)
+        if settings.demo:
+            await demo.seed_demo(session)
 
 
 @asynccontextmanager
@@ -40,6 +43,7 @@ app.include_router(chats_router.router)
 app.include_router(features.router)
 app.include_router(notify.router)
 app.include_router(worker.router)
+app.include_router(demo_router.router)
 
 
 @app.get("/api/health")
@@ -59,8 +63,21 @@ async def manifest() -> JSONResponse:
 
 
 # Веб-интерфейс (PWA): статика + index.html для всех путей приложения (/join/..., /chat/...).
+class LongCache(StaticFiles):
+    """Картинки эмодзи не меняются — браузер хранит их долго и не перезапрашивает.
+    Списки (json) проверяются заново: они меняются вместе с версией набора."""
+
+    def file_response(self, full_path, *args, **kwargs):
+        response = super().file_response(full_path, *args, **kwargs)
+        png = str(full_path).endswith(".png")
+        response.headers["Cache-Control"] = "public, max-age=2592000" if png else "no-cache"
+        return response
+
+
 if settings.web_dir.exists():
     app.mount("/assets", StaticFiles(directory=settings.web_dir / "assets"), name="assets")
+    if (settings.web_dir / "emoji").exists():
+        app.mount("/emoji", LongCache(directory=settings.web_dir / "emoji"), name="emoji")
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> FileResponse:

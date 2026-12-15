@@ -41,11 +41,11 @@ def draft_preview(kind: str, body: dict) -> str:
         flags = "анонимный" if body.get("anonymous") else "неанонимный"
         return f"📊 Черновик опроса → {body['where']}\n\n{body['question']}\n{opts}\n({flags}{', несколько ответов' if body.get('multiple') else ''})"
     if kind == "group":
-        return f"👥 Новая группа «{body['title']}», уровень доступа {body['level']}"
+        return f"👥 Новая группа {body.get('icon') or ''} «{body['title']}», уровень доступа {body['level']}".replace("  ", " ")
     rules = [r for r, on in (("оповещения", body.get("loud")), ("помощник отвечает", body.get("assistant")),
                              ("пишут только: " + ", ".join(body.get("write_tags") or []), body.get("write_tags")),
                              ("приём документов для: " + ", ".join(body.get("inbox_tags") or []), body.get("inbox_tags"))) if on]
-    return f"#️⃣ Новый топик «{body['title']}» в «{body['where']}»" + (f"\n{'; '.join(rules)}" if rules else "")
+    return f"{body.get('icon') or '#️⃣'} Новый топик «{body['title']}» в «{body['where']}»" + (f"\n{'; '.join(rules)}" if rules else "")
 
 
 class Kot:
@@ -262,11 +262,12 @@ class Kot:
             await self.portal.poll(body["chat_id"], body["topic_id"], body["question"], body["options"],
                                    body.get("anonymous", False), body.get("multiple", False))
         elif kind == "group":
-            await self.portal.create_group(requester_id, body["title"], body["level"])
+            await self.portal.create_group(requester_id, body["title"], body["level"], body.get("icon"))
         elif kind == "topic":
             await self.portal.create_topic(requester_id, body["chat_id"], body["title"],
                                            write_tags=body.get("write_tags") or [], inbox_tags=body.get("inbox_tags") or [],
-                                           assistant=bool(body.get("assistant")), loud=bool(body.get("loud")))
+                                           assistant=bool(body.get("assistant")), loud=bool(body.get("loud")),
+                                           icon=body.get("icon"))
 
     async def edit_draft(self, t: dict, draft_id: int, change: str) -> None:
         d = self.house.draft(draft_id)

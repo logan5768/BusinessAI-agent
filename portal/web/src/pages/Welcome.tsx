@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { api } from "../api";
+import { Avatar } from "../components/ui";
 import { useStore } from "../store";
+
+interface DemoPerson { id: number; name: string; department: string | null; level: number; about: string }
 
 /** Экран без входа: подсказка про QR и вход с нового устройства по коду. */
 export default function Welcome() {
@@ -13,6 +16,21 @@ export default function Welcome() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [demo, setDemo] = useState<DemoPerson[] | null>(null);
+  useEffect(() => {
+    api.get<{ people: DemoPerson[] }>("/api/demo").then((r) => setDemo(r.people)).catch(() => setDemo(null));
+  }, []);
+
+  async function demoLogin(id: number) {
+    setBusy(true);
+    try {
+      await api.post(`/api/demo/login/${id}`);
+      window.location.replace("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
 
   async function askCode(e: FormEvent) {
     e.preventDefault();
@@ -47,7 +65,22 @@ export default function Welcome() {
       <div className="card">
         <div className="logo">💬</div>
         <h1>{company?.name || "Портал"}</h1>
-        {step === "start" && (
+        {demo && step === "start" && (
+          <div className="demo-login">
+            <p className="hint center">Демо-режим: войдите как любой сотрудник и посмотрите портал его глазами.</p>
+            {demo.map((p) => (
+              <button key={p.id} className="row" disabled={busy} onClick={() => demoLogin(p.id)}>
+                <Avatar id={p.id} name={p.name} size={44} locked={p.level > 1} />
+                <div className="body">
+                  <div className="line"><span className="name">{p.name}</span></div>
+                  <div className="line"><span className="sub">{p.about}{p.department ? ` · ${p.department}` : ""}</span></div>
+                </div>
+              </button>
+            ))}
+            {error && <div className="err">{error}</div>}
+          </div>
+        )}
+        {!demo && step === "start" && (
           <>
             <p className="hint">Чтобы зарегистрироваться, отсканируйте QR-код, который выдаёт администратор.</p>
             <button className="btn block" style={{ marginTop: 24 }} onClick={() => setStep("name")}>

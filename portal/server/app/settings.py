@@ -16,6 +16,7 @@ class Settings:
     web_dir: Path            # собранный веб-интерфейс
     max_upload_mb: int       # предел одного файла
     assistant_tokens: dict   # уровень -> токен ИИ помощника (ASSISTANT_TOKEN_1, ASSISTANT_TOKEN_2)
+    demo: bool               # демо-режим: портал с примером переписки, вход без QR (PORTAL_DEMO=1)
 
     @property
     def cookie_secure(self) -> bool:
@@ -33,6 +34,7 @@ def load() -> Settings:
         web_dir=Path(os.environ.get("PORTAL_WEB_DIR") or ROOT.parent / "web" / "dist"),
         max_upload_mb=int(os.environ.get("MAX_UPLOAD_MB") or 200),
         assistant_tokens={lvl: tok for lvl in (1, 2) if (tok := os.environ.get(f"ASSISTANT_TOKEN_{lvl}", ""))},
+        demo=os.environ.get("PORTAL_DEMO", "").lower() in ("1", "true", "yes"),
     )
 
 

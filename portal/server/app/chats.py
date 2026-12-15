@@ -506,8 +506,14 @@ def dept_index(title: str) -> int | None:
 
 
 def _clean_icon(icon: str | None) -> str | None:
-    icon = (icon or "").strip()[:16]
-    return icon or None
+    """Иконка — одно эмодзи из набора портала; пустая строка убирает иконку."""
+    from . import emoji
+    icon = (icon or "").strip()
+    if not icon:
+        return None
+    if not emoji.known(icon):
+        raise HTTPException(422, "Иконка — одно эмодзи из клавиатуры эмодзи")
+    return icon
 
 
 def topic_payload(t: Topic) -> dict:

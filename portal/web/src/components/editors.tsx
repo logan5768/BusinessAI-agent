@@ -1,7 +1,10 @@
 import { useState } from "react";
 
 import { api } from "../api";
+import { Emoji } from "../emoji";
 import { useStore } from "../store";
+import EmojiPicker from "./EmojiPicker";
+import { Smile } from "./Icons";
 import { Modal, Toggle, toast } from "./ui";
 
 export interface TopicFields {
@@ -29,16 +32,27 @@ function TagPicker({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
+/** Эмодзи (кнопка с клавиатурой эмодзи — работает и на компьютере) и название. */
 function EmojiTitle({ icon, title, onIcon, onTitle, placeholder }: {
   icon: string; title: string; onIcon: (v: string) => void; onTitle: (v: string) => void; placeholder?: string;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div style={{ display: "flex", gap: 8 }}>
-      <input className="input" style={{ width: 64, textAlign: "center", fontSize: 22 }} value={icon} maxLength={8}
-             placeholder="🙂" title="Эмодзи" onChange={(e) => onIcon(e.target.value)} />
-      <input className="input" value={title} maxLength={80} placeholder={placeholder}
-             onChange={(e) => onTitle(e.target.value)} autoFocus />
-    </div>
+    <>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className={`emoji-field ${open ? "on" : ""}`} title="Выбрать эмодзи" onClick={() => setOpen(!open)}>
+          {icon ? <Emoji e={icon} size={28} /> : <Smile width={24} />}
+        </button>
+        <input className="input" value={title} maxLength={80} placeholder={placeholder}
+               onChange={(e) => onTitle(e.target.value)} autoFocus />
+      </div>
+      {open && (
+        <>
+          <div className="emoji-pop"><EmojiPicker fit onSelect={(e) => { onIcon(e); setOpen(false); }} /></div>
+          {icon && <button type="button" className="btn flat" onClick={() => { onIcon(""); setOpen(false); }}>Без эмодзи</button>}
+        </>
+      )}
+    </>
   );
 }
 
