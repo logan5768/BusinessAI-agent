@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { create } from "zustand";
 
 import { Emoji } from "../emoji";
+import { PALETTE } from "./Tags";
 import { colorFor, initials } from "../util";
 
 const LockGlyph = () => (
@@ -27,8 +28,6 @@ export function Avatar({ id, name, size = 48, online, emoji, locked, classic }: 
   );
 }
 
-const DEPT_COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#00acc1", "#1e88e5", "#8e24aa", "#d81b60",
-  "#6d4c41", "#546e7a", "#7cb342", "#3949ab"];
 
 /** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи iPhone
  *  (или первая буква на цветном фоне, если эмодзи нет). */
@@ -41,7 +40,7 @@ export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
     return <Avatar id={`a${level}`} name={topic.title} size={size} emoji={assistantEmoji || "🤖"} locked={level > 1} classic />;
   }
   if (topic.dept !== null && topic.dept !== undefined) {
-    const dot = { width: size * 0.38, height: size * 0.38, "--c": DEPT_COLORS[topic.dept % DEPT_COLORS.length] } as CSSProperties;
+    const dot = { width: size * 0.38, height: size * 0.38, "--c": PALETTE[topic.dept % PALETTE.length] } as CSSProperties;
     return (
       <div className="topic-icon" style={{ width: size, height: size }}>
         <i className="dept-dot" style={dot} />

@@ -21,7 +21,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import chats as C
-from .company import company
 from .models import Chat, Device, Message, ReadState, Setting, Topic, User
 from .settings import settings
 
@@ -58,8 +57,7 @@ def default_push(user: User, chat: Chat, topic: Topic | None) -> bool:
         return True
     if topic.inbox_tags and C.has_tag(user, topic.inbox_tags):
         return True
-    work = company.departments.get(user.department or "")
-    return bool(work) and _norm(topic.title) == _norm(work)
+    return bool(user.department) and _norm(topic.title) == _norm(user.department)
 
 
 def _norm(s: str) -> str:

@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import chats as C
-from .company import company
 from .hub import hub
 from .models import Chat, Event, User, now
 
@@ -63,7 +62,8 @@ def clean(fields: dict) -> dict:
         if fields.get(k) is not None:
             out[k] = str(fields[k]).strip()[: 200 if k == "place" else 4000]
     if fields.get("tags") is not None:
-        allowed = set(company.special_tags) | set(company.departments)
+        from . import tags
+        allowed = tags.names()
         out["tags"] = [t for t in dict.fromkeys(fields["tags"]) if t in allowed]
     for k in ("starts_at", "ends_at"):
         if k in fields:

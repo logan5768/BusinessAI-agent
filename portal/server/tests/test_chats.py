@@ -33,7 +33,7 @@ async def people(owner, make_client):
     ma = await register(a, t1, "Иван", "Петров", "Склад")
     mb = await register(b, t1, "Анна", "Сидорова", "Продажи")
     md = await register(d, t1, "Мария", "Счётова", "Офис")
-    await owner.patch(f"/api/admin/users/{md['id']}", json={"tags": ["Документы"]})
+    await owner.patch(f"/api/admin/users/{md['id']}", json={"tags": ["Документы"], "level": 2})
     return (a, ma), (b, mb), (d, md)
 
 
@@ -92,7 +92,7 @@ async def test_announcements_write_policy(owner, make_client):
     assert r.status_code == 403
     assert (await owner.post(f"/api/chats/{chat['id']}/messages",
                              json={"topic_id": alerts, "text": "Собрание в 10"})).status_code == 200
-    await owner.patch(f"/api/admin/users/{ma['id']}", json={"tags": ["Руководитель"]})
+    await owner.patch(f"/api/admin/users/{ma['id']}", json={"tags": ["Руководитель"], "level": 2})
     assert (await a.post(f"/api/chats/{chat['id']}/messages",
                          json={"topic_id": alerts, "text": "Теперь могу"})).status_code == 200
 

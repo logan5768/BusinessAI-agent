@@ -31,3 +31,5 @@ portal/web/dist/
 portal/deploy/.env
 portal/deploy/kot1.env
 portal/deploy/kot2.env
+# снимок демо-портала со всеми правками (deploy/docker-compose.demo.yml)
+portal/config/demo/

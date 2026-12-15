@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import assistant as A
 from .. import chats as C
 from .. import emoji
+from .. import tags
 from ..company import company
 from ..db import get_session
 from ..hub import hub
@@ -71,8 +72,8 @@ async def task_done(task_id: int, w: Worker = Depends(worker), session: AsyncSes
 async def info(w: Worker = Depends(worker)) -> dict:
     a = company.assistants.get(w.level)
     return {"level": w.level, "company": company.name, "name": a.name if a else w.user.first_name,
-            "emoji": a.emoji if a else "", "departments": list(company.departments),
-            "special_tags": list(company.special_tags), "assistant_user_id": w.user.id}
+            "emoji": a.emoji if a else "", "departments": tags.departments(),
+            "special_tags": tags.special(), "assistant_user_id": w.user.id}
 
 
 # --- чтение групп -----------------------------------------------------------------------------

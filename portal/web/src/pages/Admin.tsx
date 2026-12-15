@@ -6,6 +6,8 @@ import { Back, Copy, QrIcon, Trash } from "../components/Icons";
 import { GroupEditor, TopicEditor } from "../components/editors";
 import { Avatar, Modal, Toggle, TopicIcon, toast } from "../components/ui";
 import { useStore } from "../store";
+import { PALETTE, UserTags, useTagColor } from "../components/Tags";
+import type { Company } from "../types";
 import { deviceName, lastSeen, listTime } from "../util";
 
 interface AdminUser {
@@ -105,7 +107,7 @@ function Users({ specialTags, departments }: { specialTags: string[]; department
                   <span className="name">{u.full_name}</span>
                   <span className="meta">{u.role === "owner" ? "владелец" : u.role === "admin" ? "админ" : ""}{u.level > 1 ? " · ур. 2" : ""}</span>
                 </div>
-                <div className="sub">{[u.department, ...u.tags].filter(Boolean).join(" · ")}{u.blocked ? " · заблокирован" : ""} · {lastSeen(u.last_seen_at, false)}</div>
+                <div className="sub"><UserTags department={u.department} tags={u.tags} small />{u.blocked ? " · заблокирован" : ""} · {lastSeen(u.last_seen_at, false)}</div>
               </div>
             </div>
             {open === u.id && (
@@ -117,7 +119,7 @@ function Users({ specialTags, departments }: { specialTags: string[]; department
                 </select>
                 {owner && u.role !== "owner" && (
                   <>
-                    <label className="field-label">Особые теги (дают второй уровень)</label>
+                    <label className="field-label">Особые теги (только второй уровень доступа)</label>
                     <div className="chips">
                       {specialTags.map((t) => (
                         <button key={t} className={`chip ${u.tags.includes(t) ? "on" : ""}`}
@@ -329,11 +331,80 @@ function Groups() {
   );
 }
 
+/** Теги: отделы (с топиком-шариком того же цвета) и особые теги второго уровня. */
+function Tags() {
+  const me = useStore((s) => s.me)!;
+  const company = useStore((s) => s.company);
+  const color = useTagColor();
+  const [name, setName] = useState("");
+  const [special, setSpecial] = useState(false);
+  const [edit, setEdit] = useState<{ name: string; value: string } | null>(null);
+  const tags = company?.tags || [];
+  async function run(fn: () => Promise<unknown>) {
+    try {
+      const r = (await fn()) as { tags: NonNullable<Company["tags"]> };
+      useStore.setState({ company: { ...company!, tags: r.tags,
+        departments: r.tags.filter((t) => !t.special).map((t) => t.name), special_tags: r.tags.filter((t) => t.special).map((t) => t.name) } });
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  const section = (sp: boolean) => (
+    <div className="card-box">
+      <h4>{sp ? "Особые теги — второй уровень доступа" : "Отделы"}</h4>
+      <p className="hint" style={{ padding: "0 16px" }}>{sp
+        ? "Ставятся только сотрудникам, вошедшим по QR второго уровня. Создаёт и меняет их владелец."
+        : "Сотрудники выбирают отдел сами. Топик с таким же названием — рабочий топик отдела с шариком этого цвета."}</p>
+      {tags.filter((t) => t.special === sp).map((t) => (
+        <div className="kv" key={t.name}>
+          <div className="tag-colors">
+            {PALETTE.map((c, i) => (
+              <button key={c} className={i === t.color ? "on" : ""} style={{ background: c }} title="Цвет"
+                disabled={sp && me.role !== "owner"} onClick={() => run(() => api.patch(`/api/admin/tags/${encodeURIComponent(t.name)}`, { color: i }))} />
+            ))}
+          </div>
+          <div className="body">
+            {edit?.name === t.name ? (
+              <input className="input" value={edit.value} autoFocus onChange={(e) => setEdit({ ...edit, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { run(() => api.patch(`/api/admin/tags/${encodeURIComponent(t.name)}`, { name: edit.value })); setEdit(null); }
+                  if (e.key === "Escape") setEdit(null);
+                }} onBlur={() => setEdit(null)} />
+            ) : <span className="user-tags"><i style={{ "--c": color(t.name) } as React.CSSProperties}>{t.name}</i></span>}
+          </div>
+          {(!sp || me.role === "owner") && <>
+            <button className="btn flat" onClick={() => setEdit({ name: t.name, value: t.name })}>Переименовать</button>
+            <button className="btn flat" style={{ color: "var(--danger)" }} onClick={() => {
+              if (window.confirm(`Удалить тег «${t.name}»? Он снимется с сотрудников; топик отдела станет обычным топиком.`))
+                run(() => api.del(`/api/admin/tags/${encodeURIComponent(t.name)}`));
+            }}>Удалить</button>
+          </>}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div className="page-inner">
+      <div className="card-box">
+        <h4>Новый тег</h4>
+        <div className="kv">
+          <input className="input" value={name} maxLength={60} placeholder="Например, Логистика" onChange={(e) => setName(e.target.value)} />
+          {me.role === "owner" && <label style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
+            <input type="checkbox" checked={special} onChange={(e) => setSpecial(e.target.checked)} /> особый</label>}
+          <button className="btn" disabled={!name.trim()} onClick={() => { run(() => api.post("/api/admin/tags", { name, special })); setName(""); }}>Создать</button>
+        </div>
+      </div>
+      {section(false)}
+      {section(true)}
+    </div>
+  );
+}
+
 export default function Admin() {
   const nav = useNavigate();
   const me = useStore((s) => s.me)!;
   const company = useStore((s) => s.company);
-  const [tab, setTab] = useState<"users" | "invites" | "groups" | "events">("users");
+  const [tab, setTab] = useState<"users" | "invites" | "groups" | "tags" | "events">("users");
   if (me.role === "member") return <div className="empty-main"><span>Только для администраторов</span></div>;
   return (
     <>
@@ -345,12 +416,14 @@ export default function Admin() {
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>Сотрудники</button>
         <button className={tab === "invites" ? "on" : ""} onClick={() => setTab("invites")}>QR-коды</button>
         <button className={tab === "groups" ? "on" : ""} onClick={() => setTab("groups")}>Группы и топики</button>
+        <button className={tab === "tags" ? "on" : ""} onClick={() => setTab("tags")}>Теги</button>
         <button className={tab === "events" ? "on" : ""} onClick={() => setTab("events")}>Журнал входов</button>
       </div>
       <div className="page">
         {tab === "users" && <Users specialTags={company?.special_tags || []} departments={company?.departments || []} />}
         {tab === "invites" && <Invites />}
         {tab === "groups" && <Groups />}
+        {tab === "tags" && <Tags />}
         {tab === "events" && <Events />}
       </div>
     </>

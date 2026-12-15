@@ -16,6 +16,8 @@ export interface TopicFields {
   assistant?: boolean;
   loud?: boolean;
   pinned?: boolean;
+  dept?: number | null;
+  department?: boolean;
 }
 
 export function TagPicker({ label, value, options, onChange }: { label: string; value: string[]; options: string[]; onChange: (v: string[]) => void }) {
@@ -67,7 +69,7 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
   async function save() {
     try {
       const body = { title: t.title, icon: t.icon || "", write_tags: t.write_tags, inbox_tags: t.inbox_tags,
-                     assistant: t.assistant, loud: t.loud, pinned: t.pinned };
+                     assistant: t.assistant, loud: t.loud, pinned: t.pinned, department: t.department || undefined };
       if (t.id) await api.patch(`/api/admin/topics/${t.id}`, body);
       else await api.post(`/api/admin/groups/${groupId}/topics`, body);
       onDone();
@@ -94,6 +96,12 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
     </>}>
       <label className="field-label">Эмодзи и название</label>
       <EmojiTitle icon={t.icon || ""} title={t.title || ""} onIcon={(icon) => setT({ ...t, icon })} onTitle={(title) => setT({ ...t, title })} />
+      {!t.id || t.dept == null ? (
+        <div className="kv" style={{ padding: "12px 0 0" }}>
+          <div className="body">Топик отдела<small>цветной шарик и тег с таким же названием — сотрудники выбирают его себе</small></div>
+          <Toggle on={!!t.department} onChange={(v) => setT({ ...t, department: v })} />
+        </div>
+      ) : <p className="hint">Топик отдела: тег «{t.title}». Название меняется вместе с тегом.</p>}
       <div className="kv" style={{ padding: "12px 0 0" }}>
         <div className="body">Закрепить наверху</div>
         <Toggle on={!!t.pinned} onChange={(v) => setT({ ...t, pinned: v })} />
@@ -113,27 +121,28 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
 }
 
 /** Название и эмодзи группы (администратор). */
-export function GroupEditor({ group, onDone, onClose }: {
+export function GroupEditor({ group, onDone, onClose, endpoint, heading, hint }: {
   group: { id: number; title: string; icon?: string | null }; onDone: () => void; onClose: () => void;
+  endpoint?: string; heading?: string; hint?: string;
 }) {
   const [title, setTitle] = useState(group.title);
   const [icon, setIcon] = useState(group.icon || "");
   async function save() {
     try {
-      await api.patch(`/api/admin/groups/${group.id}`, { title, icon });
+      await api.patch(endpoint || `/api/admin/groups/${group.id}`, { title, icon });
       onDone();
     } catch (e) {
       toast((e as Error).message);
     }
   }
   return (
-    <Modal title="Группа" onClose={onClose} actions={<>
+    <Modal title={heading || "Группа"} onClose={onClose} actions={<>
       <button className="btn flat" onClick={onClose}>Отмена</button>
-      <button className="btn" disabled={!title.trim()} onClick={save}>Сохранить</button>
+      <button className="btn" disabled={!title.trim() && !endpoint} onClick={save}>Сохранить</button>
     </>}>
       <label className="field-label">Эмодзи и название</label>
       <EmojiTitle icon={icon} title={title} onIcon={setIcon} onTitle={setTitle} />
-      <p className="hint">Без эмодзи у группы — буквы названия на цветном круге.</p>
+      <p className="hint">{hint || "Без эмодзи у группы — буквы названия на цветном круге."}</p>
     </Modal>
   );
 }

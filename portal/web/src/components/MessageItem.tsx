@@ -7,6 +7,7 @@ import { colorFor, duration, fileSize, time } from "../util";
 import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
 import { Emoji, Emojify, onlyEmoji } from "../emoji";
 import DocViewer, { canPreview } from "./DocViewer";
+import { UserTags } from "./Tags";
 import { Avatar, toast, useLongPress } from "./ui";
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
@@ -207,7 +208,7 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
         {showSender && !out && m.sender && !mediaOnly && (
           <div className="sender" style={{ color: colorFor(m.sender.id) }}>
             {m.sender.name}
-            {m.sender.tags?.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}> · {m.sender.tags[0]}</span> : null}
+            {!m.sender.assistant && <UserTags department={m.sender.department} tags={m.sender.tags} small />}
           </div>
         )}
         {m.forward && !deleted && <div className="fwd">Переслано от {m.forward.from}{m.forward.chat ? ` · ${m.forward.chat}` : ""}</div>}

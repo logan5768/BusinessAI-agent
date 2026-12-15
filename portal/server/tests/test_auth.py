@@ -145,9 +145,16 @@ async def test_personal_qr_and_block(owner, make_client):
     assert (await new_phone.get("/api/me")).status_code == 401
 
 
-async def test_special_tag_gives_level2(owner, make_client):
+async def test_special_tags_need_level2(owner, make_client):
     emp = make_client()
     me = await register(emp, await group_qr(owner), "Иван", "Петров", "Склад")
-    r = await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"]})
+    # особый тег — только второму уровню (QR второго уровня или уровень от владельца)
+    assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"]})).status_code == 422
+    assert (await emp.patch("/api/me", json={"tags": ["Руководитель"]})).status_code == 403
+    r = await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Руководитель"], "level": 2})
     assert r.status_code == 200 and r.json()["level"] == 2
+    # сотрудник сам выбирает отдел, а со вторым уровнем — и особые теги
+    r = await emp.patch("/api/me", json={"department": "Продажи", "tags": ["Документы"]})
+    assert r.status_code == 200 and r.json()["department"] == "Продажи" and r.json()["tags"] == ["Документы"]
+    assert (await emp.patch("/api/me", json={"department": "Нет такого"})).status_code == 422
     assert (await owner.patch(f"/api/admin/users/{me['id']}", json={"tags": ["Несуществующий тег"]})).status_code == 422

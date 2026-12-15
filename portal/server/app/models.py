@@ -158,6 +158,7 @@ class Chat(Base):
     key: Mapped[str | None] = mapped_column(String(64), unique=True)  # группа из настроек / dm:1:2 / assistant:1:5
     title: Mapped[str] = mapped_column(String(120), default="")
     icon: Mapped[str | None] = mapped_column(String(16))               # эмодзи группы
+    custom_title: Mapped[str | None] = mapped_column(String(120))   # своё имя чата с ИИ помощником
     level: Mapped[int] = mapped_column(Integer, default=1)          # группа: минимальный уровень участников
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
@@ -298,4 +299,17 @@ class Event(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+
+class Tag(Base):
+    """Тег сотрудника. Обычный тег — отдел: сотрудник выбирает его сам; топик группы с таким же
+    названием — рабочий топик отдела (цветной шарик того же цвета). Особый тег (special) выдаёт
+    только владелец, он даёт второй уровень доступа."""
+    __tablename__ = "tags"
+
+    name: Mapped[str] = mapped_column(String(60), primary_key=True)
+    color: Mapped[int] = mapped_column(Integer, default=0)       # номер цвета в общей палитре
+    special: Mapped[bool] = mapped_column(Boolean, default=False)
+    position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

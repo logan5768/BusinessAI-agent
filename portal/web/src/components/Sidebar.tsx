@@ -6,6 +6,7 @@ import { Emojify } from "../emoji";
 import { useStore } from "../store";
 import type { ChatSummary, Message, UserBrief } from "../types";
 import { listTime, preview } from "../util";
+import { UserTags } from "./Tags";
 import { Back, Close, Lock, Pencil, Search, Settings, Shield } from "./Icons";
 import { Avatar, Modal, toast } from "./ui";
 
@@ -14,7 +15,7 @@ export function chatAvatar(c: ChatSummary, size = 52) {
   if (c.kind === "assistant" && c.peer && "assistant_level" in c.peer) {
     const level = c.peer.assistant_level ?? 1;
     const a = assistants[String(level)];
-    return <Avatar id={`a${level}`} name={c.title} emoji={a?.emoji || "🤖"} size={size} locked={level > 1} classic />;
+    return <Avatar id={`a${level}`} name={c.title} emoji={c.icon || a?.emoji || "🤖"} size={size} locked={level > 1} classic />;
   }
   if (c.kind === "service") return <Avatar id="service" name="С" emoji="🔔" size={size} />;
   if (c.kind === "group") return <Avatar id={`g${c.id}`} name={c.title} size={size} emoji={c.icon || undefined} />;
@@ -35,9 +36,7 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
           <span className="name">
             {(c.kind === "group" || c.kind === "assistant") && c.level > 1 && <Lock width={14} height={14} />}
             <Emojify text={c.title} />
-            {c.kind === "dm" && c.peer && "id" in c.peer && (c.peer.department || c.peer.tags?.length) ? (
-              <span className="dept-tag">{[c.peer.department, ...(c.peer.tags || [])].filter(Boolean).join(", ")}</span>
-            ) : null}
+            {c.kind === "dm" && c.peer && "id" in c.peer ? <UserTags department={c.peer.department} tags={c.peer.tags} small /> : null}
           </span>
           <span className="meta">{listTime(lm?.created_at)}</span>
         </div>
@@ -88,7 +87,7 @@ function Directory({ onClose }: { onClose: () => void }) {
             <Avatar id={u.id} name={u.name} size={44} online={u.online} />
             <div className="body">
               <div className="name">{u.name}</div>
-              <div className="sub">{[u.department, ...u.tags].filter(Boolean).join(" · ")}</div>
+              <div className="sub"><UserTags department={u.department} tags={u.tags} small /></div>
             </div>
           </div>
         ))}

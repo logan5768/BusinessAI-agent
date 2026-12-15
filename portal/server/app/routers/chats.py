@@ -32,7 +32,7 @@ async def chat_title(session: AsyncSession, user: User, chat: Chat) -> tuple[str
     if chat.kind == "assistant":
         level = chat.level
         a = company.assistants.get(level)
-        return (a.name if a else chat.title), {"assistant_level": level}
+        return chat.custom_title or (a.name if a else chat.title), {"assistant_level": level}
     return chat.title, None
 
 
@@ -104,6 +104,27 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
         ev = await K.next_event(session, user, chat)
         out["next_event"] = K.payload(ev, user) if ev else None
     return out
+
+
+class LookForm(BaseModel):
+    title: str | None = None
+    icon: str | None = None
+
+
+@router.patch("/chats/{chat_id}/look")
+async def chat_look(chat_id: int, form: LookForm, user: User = Depends(current_user),
+                    session: AsyncSession = Depends(get_session)) -> dict:
+    """Свой чат с ИИ помощником можно переименовать и сменить ему аватарку (пустое — как было)."""
+    chat = await C.membership(session, user, chat_id)
+    if chat.kind != "assistant":
+        raise HTTPException(403, "Так можно настроить только чат с ИИ помощником")
+    if form.title is not None:
+        chat.custom_title = " ".join(form.title.split())[:120] or None
+    if form.icon is not None:
+        chat.icon = C._clean_icon(form.icon)
+    await session.commit()
+    await hub.to_user(user.id, {"type": "chats_changed", "chat_id": chat.id})
+    return await chat_summary(session, user, chat)
 
 
 @router.get("/chats/{chat_id}/members")

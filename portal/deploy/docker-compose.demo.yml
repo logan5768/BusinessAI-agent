@@ -3,7 +3,10 @@
 #   docker compose -f docker-compose.demo.yml up -d --build                 → http://127.0.0.1:8100
 # С настоящими ИИ помощниками (те же движок и ключи, что в kot1.env / kot2.env, свои домики):
 #   docker compose -f docker-compose.demo.yml --profile kot up -d --build
-# Без них помощник в демо отвечает заготовкой. Начать заново: ... down -v, затем up.
+# Без них помощник в демо отвечает заготовкой.
+# Сохранить демо со всеми правками в файл (../config/demo/demo.tar.gz):
+#   docker compose -f docker-compose.demo.yml exec server python -m app.cli demo-save
+# Пустая база (после down -v) разворачивается из этого файла; файла нет — создаётся пример заново.
 name: portal-demo
 
 services:
@@ -21,9 +24,11 @@ services:
       ASSISTANT_TOKEN_1: ${DEMO_ASSISTANT_TOKEN_1:-}
       ASSISTANT_TOKEN_2: ${DEMO_ASSISTANT_TOKEN_2:-}
       TZ: ${TZ:-Europe/Moscow}
+    command: ["sh", "-c", "python -m app.cli demo-restore && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]
     volumes:
       - demo-data:/data
       - ../config:/config:ro
+      - ../config/demo:/snapshot
     ports:
       - "127.0.0.1:8100:8000"
 

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Back, Logout, Shield } from "../components/Icons";
 import { Avatar, Toggle, toast } from "../components/ui";
+import { UserTags } from "../components/Tags";
 import { useStore } from "../store";
 import type { Device } from "../types";
 import { deviceName, lastSeen } from "../util";
@@ -81,6 +82,16 @@ export default function SettingsPage() {
     else loadDevices();
   }
 
+  async function saveMe(body: { department?: string; tags?: string[] }) {
+    try {
+      const m = await api.patch<typeof me>("/api/me", body);
+      useStore.setState({ me: { ...me, ...m } });
+      toast("Сохранено");
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
   return (
     <>
       <div className="header">
@@ -94,10 +105,32 @@ export default function SettingsPage() {
               <Avatar id={me.id} name={me.full_name} size={64} />
               <div className="body">
                 <b style={{ fontSize: 18 }}>{me.full_name}</b>
-                <small>{[me.department, ...me.tags].filter(Boolean).join(" · ")}</small>
+                <UserTags department={me.department} tags={me.tags} />
                 <small>{company?.name} · {me.level > 1 ? "второй уровень доступа" : "сотрудник"}{me.role === "owner" ? " · владелец" : me.role === "admin" ? " · администратор" : ""}</small>
               </div>
             </div>
+          </div>
+
+          <div className="card-box">
+            <h4>Мои теги</h4>
+            <div className="kv">
+              <div className="body">Отдел<small>Ваш тег и рабочий топик отдела — с цветным шариком того же цвета</small></div>
+              <select className="input" style={{ width: "auto" }} value={me.department || ""} onChange={(e) => saveMe({ department: e.target.value })}>
+                {!me.department && <option value="">—</option>}
+                {(company?.departments || []).map((d) => <option key={d}>{d}</option>)}
+              </select>
+            </div>
+            {me.level > 1 && (company?.special_tags || []).length > 0 && (
+              <div className="kv">
+                <div className="body">Особые теги<small>Доступны со вторым уровнем доступа</small></div>
+                <div className="chips">
+                  {company!.special_tags.map((t) => (
+                    <button key={t} className={`chip ${me.tags.includes(t) ? "on" : ""}`}
+                      onClick={() => saveMe({ tags: me.tags.includes(t) ? me.tags.filter((x) => x !== t) : [...me.tags, t] })}>{t}</button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="card-box">

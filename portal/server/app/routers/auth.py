@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import tags
 from ..company import company
 from ..db import get_session
 from ..deps import current_device, current_user, optional_device
@@ -73,8 +74,9 @@ def me_payload(user: User, device: Device | None = None) -> dict:
 async def company_info() -> dict:
     return {
         "name": company.name,
-        "departments": list(company.departments),
-        "special_tags": list(company.special_tags),
+        "departments": tags.departments(),
+        "special_tags": tags.special(),
+        "tags": tags.all_tags(),
         "assistants": {lvl: {"name": a.name, "emoji": a.emoji} for lvl, a in company.assistants.items()},
         "links": [{"name": n.strip(), "url": u.strip().rstrip("/")} for n, u in settings.links],
         "demo": settings.demo,
@@ -95,7 +97,7 @@ async def join_info(token: str, session: AsyncSession = Depends(get_session),
                     device: Device | None = Depends(optional_device)) -> dict:
     inv = await _invite(session, token)
     info = {"kind": inv.kind, "level": inv.level, "company": company.name,
-            "departments": list(company.departments), "logged_in_as": device.user.full_name if device else None}
+            "departments": tags.departments(), "logged_in_as": device.user.full_name if device else None}
     if inv.kind == "personal":
         user = await session.get(User, inv.user_id)
         info["user_name"] = user.full_name if user else ""
@@ -136,9 +138,9 @@ async def join(token: str, form: JoinForm, request: Request, response: Response,
         first = clean_name(form.first_name, "имя")
         last = clean_name(form.last_name, "фамилию")
         dept = form.department
-        if inv.kind == "group" and (not dept or not company.is_department(dept)):
+        if inv.kind == "group" and (not dept or not tags.is_department(dept)):
             raise HTTPException(422, "Выберите отдел из списка")
-        if inv.kind == "owner" and dept and not company.is_department(dept):
+        if inv.kind == "owner" and dept and not tags.is_department(dept):
             raise HTTPException(422, "Выберите отдел из списка")
         user = User(first_name=first, last_name=last, department=dept or None, level=inv.level,
                     role="owner" if inv.kind == "owner" else "member", tags=[])
@@ -218,6 +220,32 @@ async def link_confirm(form: LinkConfirm, request: Request, response: Response,
 @router.get("/me")
 async def me(device: Device = Depends(current_device)) -> dict:
     return me_payload(device.user, device)
+
+
+class MePatch(BaseModel):
+    department: str | None = None
+    tags: list[str] | None = None    # особые теги: только второй уровень доступа
+
+
+@router.patch("/me")
+async def patch_me(form: MePatch, request: Request, device: Device = Depends(current_device),
+                   session: AsyncSession = Depends(get_session)) -> dict:
+    """Сотрудник сам выбирает свой отдел (обычный тег) и — если вошёл по QR второго уровня — особые теги."""
+    check_csrf(request)
+    user = await session.get(User, device.user_id)
+    if form.department is not None:
+        if not tags.is_department(form.department):
+            raise HTTPException(422, "Нет такого отдела")
+        user.department = form.department
+    if form.tags is not None:
+        if form.tags and user.level < 2:
+            raise HTTPException(403, "Особые теги — только по QR второго уровня")
+        bad = [t for t in form.tags if t not in tags.special()]
+        if bad:
+            raise HTTPException(422, f"Нет таких особых тегов: {', '.join(bad)}")
+        user.tags = list(dict.fromkeys(form.tags))
+    await session.commit()
+    return me_payload(user, device)
 
 
 @router.get("/devices")

@@ -21,7 +21,9 @@ MAX_TEXT = 8000
 # --- начальная настройка ---------------------------------------------------------------
 
 async def seed(session: AsyncSession) -> None:
-    """Группы и топики из настроек компании (только при первом запуске) и ИИ помощники."""
+    """Группы и топики из настроек компании (только при первом запуске), теги и ИИ помощники."""
+    from . import tags
+    await tags.load(session)
     for pos, g in enumerate(company.groups):
         key = f"group:{g.key}"
         if await session.scalar(select(Chat.id).where(Chat.key == key)):
@@ -418,7 +420,8 @@ async def create_topic(session: AsyncSession, chat: Chat, title: str, *, write_t
     title = " ".join((title or "").split())[:80]
     if not title:
         raise HTTPException(422, "Нужно название топика")
-    tags = set(company.special_tags) | set(company.departments)
+    from . import tags as T
+    tags = T.names()
     pos = (await session.scalar(select(func.max(Topic.position)).where(Topic.chat_id == chat.id))) or 0
     topic = Topic(chat_id=chat.id, title=title, icon=_clean_icon(icon), position=pos + 1,
                   write_tags=_clean_tags(write_tags, tags),
@@ -430,7 +433,8 @@ async def create_topic(session: AsyncSession, chat: Chat, title: str, *, write_t
 
 
 async def update_topic(session: AsyncSession, topic: Topic, **changes) -> Topic:
-    tags = set(company.special_tags) | set(company.departments)
+    from . import tags as T
+    tags = T.names()
     if changes.get("title") is not None:
         title = " ".join(changes["title"].split())[:80]
         if not title:
@@ -499,10 +503,9 @@ def _norm_title(s: str) -> str:
 
 
 def dept_index(title: str) -> int | None:
-    """Номер рабочего топика отдела (по порядку отделов в настройках) — для цветной точки. Не отдел — None."""
-    topics = list(dict.fromkeys(_norm_title(t) for t in company.departments.values()))
-    key = _norm_title(title)
-    return topics.index(key) if key in topics else None
+    """Цвет шарика рабочего топика отдела (= цвет тега с таким же названием). Не отдел — None."""
+    from . import tags
+    return tags.department_color(title)
 
 
 def _clean_icon(icon: str | None) -> str | None:

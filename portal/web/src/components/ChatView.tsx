@@ -14,6 +14,7 @@ import { Emoji, Emojify } from "../emoji";
 import EmojiPicker from "./EmojiPicker";
 import Calendar, { eventWhen } from "./Calendar";
 import { GroupEditor, TopicEditor } from "./editors";
+import { UserTags } from "./Tags";
 import MessageItem from "./MessageItem";
 import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, toast, useLongPress } from "./ui";
 
@@ -157,7 +158,7 @@ function MembersButton({ chatId }: { chatId: number }) {
               <Avatar id={u.id} name={u.name} size={40} online={u.online} />
               <div className="body">
                 <div className="name">{u.name}</div>
-                <div className="sub">{u.assistant ? "ИИ помощник" : [u.department, ...u.tags].filter(Boolean).join(" · ")}</div>
+                <div className="sub">{u.assistant ? "ИИ помощник" : <UserTags department={u.department} tags={u.tags} small />}</div>
               </div>
             </div>
           ))}
@@ -269,6 +270,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   const [editing, setEditing] = useState<Message | null>(null);
   const [forwarding, setForwarding] = useState<Message | null>(null);
   const [reactPick, setReactPick] = useState<Message | null>(null);
+  const [look, setLook] = useState(false);
   const [lightbox, setLightbox] = useState<{ items: Attachment[]; index: number } | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [showJump, setShowJump] = useState(false);
@@ -411,8 +413,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   const peer = chat.peer && "id" in chat.peer ? chat.peer : null;
   const subtitle = nowTyping.length
     ? `${nowTyping.map((t) => t.name.split(" ")[0]).join(", ")} печатает…`
-    : chat.kind === "dm" && peer ? [[peer.department, ...(peer.tags || [])].filter(Boolean).join(", "),
-                                   lastSeen(peer.last_seen_at, online[peer.id] ?? peer.online)].filter(Boolean).join(" · ")
+    : chat.kind === "dm" && peer ? lastSeen(peer.last_seen_at, online[peer.id] ?? peer.online)
     : chat.kind === "group" ? `${chat.title} · ${plural(chat.members, ["участник", "участника", "участников"])}`
     : chat.kind === "assistant" ? "ИИ помощник" : "";
   const pushOn = topic ? topic.push : chat.push !== false;
@@ -432,7 +433,18 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
       <div className="header">
         <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>
         {topic ? topicIcon(topic, 40, chat.level) : chatAvatar(chat, 40)}
-        <div className="title"><b>{topic ? topic.title : chat.title}</b><small className={nowTyping.length ? "active" : ""}>{subtitle}</small></div>
+        {chat.kind === "assistant" ? (
+          <div className="title editable" title="Переименовать и сменить аватарку" onClick={() => setLook(true)}>
+            <b className="name"><span className="t"><Emojify text={chat.title} /></span><Edit className="title-edit" /></b>
+            <small className={nowTyping.length ? "active" : ""}>{subtitle}</small>
+          </div>
+        ) : (
+          <div className="title">
+            <b className="name"><span className="t"><Emojify text={topic ? topic.title : chat.title} /></span>
+              {chat.kind === "dm" && peer && <UserTags department={peer.department} tags={peer.tags} small />}</b>
+            <small className={nowTyping.length ? "active" : ""}>{subtitle}</small>
+          </div>
+        )}
         {chat.kind !== "service" && (
           <button className="icon-btn" title={pushOn ? "Выключить уведомления" : "Включить уведомления"} onClick={() => setPush(chat.id, topicId, !pushOn)}>
             {pushOn ? <Bell /> : <BellOff />}
@@ -505,6 +517,12 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
         </Menu>
       )}
       {forwarding && <ForwardDialog msg={forwarding} onClose={() => setForwarding(null)} />}
+      {look && (
+        <GroupEditor group={{ id: chat.id, title: chat.title, icon: chat.icon }} endpoint={`/api/chats/${chat.id}/look`}
+          heading="ИИ помощник" hint="Имя и аватарка видны только вам. Пусто — как задано в компании."
+          onClose={() => setLook(false)}
+          onDone={() => { setLook(false); useStore.getState().loadChats(); useStore.getState().loadChat(chat.id); }} />
+      )}
       {reactPick && (
         <Modal title="Реакция" onClose={() => setReactPick(null)}>
           <div className="emoji-pop" style={{ marginTop: 0 }}>

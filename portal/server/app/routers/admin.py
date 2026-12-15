@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import chats
+from .. import tags
 from ..company import company
 from ..db import get_session
 from ..deps import require_admin
@@ -144,16 +145,16 @@ async def patch_user(user_id: int, form: UserPatch, request: Request, admin: Use
     if owner_only and admin.role != "owner":
         raise HTTPException(403, "Теги, уровень доступа и роли меняет только владелец")
     if form.department is not None:
-        if not company.is_department(form.department):
+        if not tags.is_department(form.department):
             raise HTTPException(422, "Нет такого отдела")
         user.department = form.department
     if form.tags is not None:
-        bad = [t for t in form.tags if t not in company.special_tags]
+        bad = [t for t in form.tags if t not in tags.special()]
         if bad:
             raise HTTPException(422, f"Нет таких особых тегов: {', '.join(bad)}")
+        if form.tags and max(user.level, form.level or 0) < 2:
+            raise HTTPException(422, "Особые теги — только у сотрудников второго уровня (вход по QR второго уровня)")
         user.tags = list(dict.fromkeys(form.tags))
-        if user.tags:
-            user.level = 2  # особый тег даёт второй уровень доступа
     if form.level is not None:
         user.level = form.level
     if form.role is not None and user.role != "owner":
@@ -239,15 +240,21 @@ class TopicForm(BaseModel):
     inbox_tags: list[str] | None = None
     assistant: bool | None = None
     loud: bool | None = None
+    department: bool | None = None   # топик отдела: цветной шарик и тег с таким же названием
 
 
 @router.post("/groups/{chat_id}/topics")
 async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require_admin),
                     session: AsyncSession = Depends(get_session)) -> dict:
     chat = await managed_group(session, admin, chat_id)
+    if form.department and chat.level > 1:
+        raise HTTPException(422, "Топики отделов — в группе для всех сотрудников")
     t = await chats.create_topic(session, chat, form.title or "", write_tags=form.write_tags or [],
                                  inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud),
-                                 icon=form.icon)
+                                 icon=None if form.department else form.icon)
+    if form.department:
+        await tags.ensure_department(session, t.title)
+        await chats.notify_structure(session, chat)
     return chats.topic_payload(t)
 
 
@@ -258,9 +265,63 @@ async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(requ
     t = await session.get(Topic, topic_id)
     if t is None:
         raise HTTPException(404, "Нет такого топика")
-    await managed_group(session, admin, t.chat_id)
-    t = await chats.update_topic(session, t, **form.model_dump())
+    chat = await managed_group(session, admin, t.chat_id)
+    changes = form.model_dump()
+    dept = changes.pop("department")
+    tag = next((n for n in tags.departments() if tags.department_color(t.title) is not None
+                and n.casefold() == t.title.casefold()), None)
+    if tag and changes.get("title") and changes["title"].strip() != t.title:
+        await tags.update(session, tag, name=changes["title"])   # тег отдела — вместе с топиком
+        await session.refresh(t)
+    t = await chats.update_topic(session, t, **changes)
+    if dept and chat.level <= 1:
+        await tags.ensure_department(session, t.title)
+        await chats.notify_structure(session, chat)
     return chats.topic_payload(t)
+
+
+# --- теги ---------------------------------------------------------------------------------------
+
+class TagForm(BaseModel):
+    name: str | None = None
+    special: bool = False
+    color: int | None = None
+
+
+def _tag_rights(admin: User, special: bool) -> None:
+    if special and admin.role != "owner":
+        raise HTTPException(403, "Особые теги (второй уровень доступа) создаёт и меняет только владелец")
+
+
+@router.post("/tags")
+async def new_tag(form: TagForm, admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
+    _tag_rights(admin, form.special)
+    await tags.create(session, form.name or "", form.special)
+    await _tags_changed(session)
+    return {"tags": tags.all_tags()}
+
+
+@router.patch("/tags/{name}")
+async def patch_tag(name: str, form: TagForm, admin: User = Depends(require_admin),
+                    session: AsyncSession = Depends(get_session)) -> dict:
+    _tag_rights(admin, name in tags.special())
+    await tags.update(session, name, name=form.name, color=form.color)
+    await _tags_changed(session)
+    return {"tags": tags.all_tags()}
+
+
+@router.delete("/tags/{name}")
+async def delete_tag(name: str, admin: User = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
+    _tag_rights(admin, name in tags.special())
+    await tags.delete(session, name)
+    await _tags_changed(session)
+    return {"tags": tags.all_tags()}
+
+
+async def _tags_changed(session: AsyncSession) -> None:
+    """Цвета и названия тегов видят все: обновить группы и списки."""
+    from ..hub import hub
+    await hub.to_users(hub.online_users(), {"type": "tags_changed"})
 
 
 @router.delete("/topics/{topic_id}")

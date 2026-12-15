@@ -151,6 +151,10 @@ export const useStore = create<State>((set, get) => ({
       window.dispatchEvent(new CustomEvent("portal:events", { detail: ev }));
       const id = ev.chat_id as number;
       if (get().details[id]) get().loadChat(id).catch(() => {});
+    } else if (type === "tags_changed") {
+      api.get<Company>("/api/company").then((company) => set({ company })).catch(() => {});
+      get().loadChats().catch(() => {});
+      for (const id of Object.keys(get().details)) get().loadChat(Number(id)).catch(() => {});
     } else if (type === "pins") {
       window.dispatchEvent(new CustomEvent("portal:pins", { detail: ev }));
     } else if (type === "chats_changed") {

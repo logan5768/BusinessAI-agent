@@ -16,6 +16,7 @@ export interface Company {
   special_tags: string[];
   assistants: Record<string, { name: string; emoji: string }>;
   links?: { name: string; url: string }[];
+  tags?: { name: string; color: number; special: boolean }[];
   demo?: boolean;
 }
 
