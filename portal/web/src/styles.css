@@ -105,11 +105,13 @@ a { color: var(--accent); }
 .header .title.editable:hover .t { text-decoration: underline; text-underline-offset: 3px; }
 .header .title .title-edit { width: 14px; height: 14px; flex-shrink: 0; color: var(--text2); }
 .header .title.editable:hover .title-edit { color: var(--accent); }
-/* «Новый топик»: такой же шарик, как у топиков отделов, серый, с белым плюсом по центру */
-.new-topic { display: grid; place-items: center; width: 28px; height: 28px; }
-.new-topic > * { grid-area: 1 / 1; }
+/* «Новый топик»: такой же шарик, как у топиков отделов, серый, с белым плюсом точно по центру.
+   Размеры в целых пикселях, чтобы плюс не «уезжал» при округлении. */
+.new-topic { position: relative; display: block; width: 20px; height: 20px; }
 .new-topic .dept-dot { width: 20px; height: 20px; }
-.icon-btn .new-topic svg { width: 13px; height: 13px; color: #fff; stroke-width: 3.4; }
+.new-topic::before, .new-topic::after { content: ""; position: absolute; background: #fff; border-radius: 1px; }
+.new-topic::before { left: 5px; top: 9px; width: 10px; height: 2px; }
+.new-topic::after { left: 9px; top: 5px; width: 2px; height: 10px; }
 .emoji-field { width: 64px; height: 44px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); display: grid; place-items: center; color: var(--text2); }
 .emoji-field:hover, .emoji-field.on { border-color: var(--accent); }
 

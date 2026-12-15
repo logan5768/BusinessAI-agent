@@ -87,7 +87,7 @@ function TopicList({ chat }: { chat: ChatDetail }) {
         </div>
         {chat.can_manage && (
           <button className="icon-btn" title="Новый топик" onClick={() => setEditTopic({})}>
-            <span className="new-topic"><i className="dept-dot" style={{ "--c": "#9aa3ad" } as React.CSSProperties} /><Plus /></span>
+            <span className="new-topic"><i className="dept-dot" style={{ "--c": "#9aa3ad" } as React.CSSProperties} /></span>
           </button>
         )}
         <MembersButton chatId={chat.id} />
