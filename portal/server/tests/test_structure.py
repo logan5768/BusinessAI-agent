@@ -22,16 +22,24 @@ async def test_rename_group_and_icon(owner, make_client):
     assert (await owner.patch(f"/api/admin/groups/{g['id']}", json={"title": "   "})).status_code == 422
 
 
-async def test_pinned_topics_first_then_by_activity(owner, make_client):
+async def test_pinned_topics_first_then_admin_order(owner, make_client):
     (a, _), _, _ = await people(owner, make_client)
     g = await main_group(a)
     sales = await topic_id(a, g["id"], "Продажи")
     sklad = await topic_id(a, g["id"], "Склад")
     office = await topic_id(a, g["id"], "Офис")
-    await a.post(f"/api/chats/{g['id']}/messages", json={"topic_id": sklad, "text": "раньше"})
-    await a.post(f"/api/chats/{g['id']}/messages", json={"topic_id": sales, "text": "позже"})
+    before = [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]]
+    await a.post(f"/api/chats/{g['id']}/messages", json={"topic_id": office, "text": "свежее"})
+    assert [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]] == before   # сообщения порядок не меняют
+
+    # администратор перетащил: Офис, Склад, Продажи — сверху у всех
+    assert (await a.put(f"/api/admin/groups/{g['id']}/topics/order", json={"ids": [office, sklad, sales]})).status_code == 403
+    assert (await owner.put(f"/api/admin/groups/{g['id']}/topics/order", json={"ids": [office, sklad, sales]})).status_code == 200
     order = [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]]
-    assert order.index(sales) < order.index(sklad) < order.index(office)   # свежие выше
+    assert order[:3] == [office, sklad, sales] and sorted(order) == sorted(before)
+    await owner.put(f"/api/admin/groups/{g['id']}/topics/order", json={"ids": [sales]})
+    order = [t["id"] for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"]]
+    assert order[:3] == [sales, office, sklad]
 
     r = await owner.patch(f"/api/admin/topics/{office}", json={"pinned": True})
     assert r.json()["pinned"] is True

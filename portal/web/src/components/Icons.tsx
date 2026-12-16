@@ -32,6 +32,7 @@ export const Play = (p: P) => <S {...p} fill="currentColor" stroke="none"><path 
 export const Pause = (p: P) => <S {...p} fill="currentColor" stroke="none"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></S>;
 export const FileIcon = (p: P) => <S {...p}><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9l-6-6z" /><path d="M14 3v6h6" /></S>;
 export const Download = (p: P) => <S {...p}><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></S>;
+export const Up = (p: P) => <S {...p}><path d="M6 15l6-6 6 6" /></S>;
 export const Shield = (p: P) => <S {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></S>;
 export const Logout = (p: P) => <S {...p}><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" /></S>;
 export const Menu = (p: P) => <S {...p}><path d="M4 6h16M4 12h16M4 18h16" /></S>;

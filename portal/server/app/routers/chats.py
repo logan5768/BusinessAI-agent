@@ -91,7 +91,7 @@ async def get_chat(chat_id: int, user: User = Depends(current_user),
         m = lasts.get(t.id)
         return C.short_preview(m, await session.get(User, m.sender_id) if m and m.sender_id else None) if m else None
 
-    ordered = sorted(chat.topics, key=lambda t: C.topic_order(t, lasts[t.id].id if lasts.get(t.id) else None))
+    ordered = sorted(chat.topics, key=C.topic_order)
     out["can_manage"] = chat.kind == "group" and user.is_admin and (chat.level <= 1 or user.level >= 2)
     out["topics"] = [{
         "id": t.id, "title": t.title, "icon": t.icon, "dept": C.dept_index(t.title), "last_message": await last(t),

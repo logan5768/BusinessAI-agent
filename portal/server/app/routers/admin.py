@@ -253,6 +253,19 @@ async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require
     return chats.topic_payload(t)
 
 
+class TopicOrder(BaseModel):
+    ids: list[int]
+
+
+@router.put("/groups/{chat_id}/topics/order")
+async def order_topics(chat_id: int, form: TopicOrder, admin: User = Depends(require_admin),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    """Порядок топиков, как его выставил администратор, — у всех сотрудников."""
+    chat = await managed_group(session, admin, chat_id)
+    await chats.reorder_topics(session, chat, form.ids)
+    return {"ok": True}
+
+
 @router.patch("/topics/{topic_id}")
 async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(require_admin),
                       session: AsyncSession = Depends(get_session)) -> dict:

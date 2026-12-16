@@ -8,7 +8,7 @@ import { dayLabel, lastSeen, listTime, plural, preview, sameDay } from "../util"
 import { chatAvatar } from "./Sidebar";
 import Composer from "./Composer";
 import {
-  Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Plus, Reply, Trash, Users,
+  Back, Bell, BellOff, Close, Copy, Down, Download, Edit, Forward, Pin, Plus, Reply, Trash, Up, Users,
 } from "./Icons";
 import { Emoji, Emojify } from "../emoji";
 import EmojiPicker from "./EmojiPicker";
@@ -35,11 +35,27 @@ async function setPush(chatId: number, topicId: number | null, push: boolean) {
   }
 }
 
-function TopicRow({ chat, t, active, onMenu }: { chat: ChatDetail; t: Topic; active?: boolean; onMenu: (t: Topic, x: number, y: number) => void }) {
+interface Drag {
+  draggable: boolean;
+  dragging: boolean;
+  onStart: () => void;
+  onOver: () => void;
+  onEnd: () => void;
+}
+
+function TopicRow({ chat, t, active, onMenu, drag }: {
+  chat: ChatDetail; t: Topic; active?: boolean; onMenu: (t: Topic, x: number, y: number) => void; drag?: Drag;
+}) {
   const nav = useNavigate();
   const press = useLongPress((x, y) => onMenu(t, x, y));
   return (
-    <div className={`row ${active ? "active" : ""}`} style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)} {...press}>
+    <div className={`row ${active ? "active" : ""} ${drag?.dragging ? "dragging" : ""}`} style={{ margin: 0, borderRadius: 0 }}
+      onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)} {...press}
+      draggable={drag?.draggable}
+      onDragStart={drag ? (e) => { e.dataTransfer.effectAllowed = "move"; drag.onStart(); } : undefined}
+      onDragOver={drag ? (e) => { e.preventDefault(); drag.onOver(); } : undefined}
+      onDrop={drag ? (e) => e.preventDefault() : undefined}
+      onDragEnd={drag?.onEnd}>
       {topicIcon(t, 44, chat.level)}
       <div className="body">
         <div className="line">
@@ -73,6 +89,42 @@ function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; a
   const [editTopic, setEditTopic] = useState<Topic | Record<string, never> | null>(null);
   const [editGroup, setEditGroup] = useState(false);
   const reload = () => useStore.getState().loadChat(chat.id).then(() => useStore.getState().loadChats());
+  // порядок топиков задаёт администратор перетаскиванием (на телефоне — «Выше» / «Ниже» в меню); он общий для всех
+  const [order, setOrder] = useState<number[] | null>(null);
+  const [dragId, setDragId] = useState<number | null>(null);
+  const topics = order ? order.map((id) => chat.topics.find((t) => t.id === id)).filter((t): t is Topic => !!t) : chat.topics;
+  async function saveOrder(ids: number[]) {
+    setOrder(ids);
+    try {
+      await api.put(`/api/admin/groups/${chat.id}/topics/order`, { ids });
+      await reload();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+    setOrder(null);
+  }
+  function moveOver(targetId: number) {
+    if (dragId == null || dragId === targetId) return;
+    const ids = topics.map((t) => t.id);
+    const from = ids.indexOf(dragId), to = ids.indexOf(targetId);
+    if (topics[from].pinned !== topics[to].pinned) return;   // закреплённые всегда сверху
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    setOrder(ids);
+  }
+  function endDrag() {
+    const ids = topics.map((t) => t.id);
+    setDragId(null);
+    if (ids.join() !== chat.topics.map((t) => t.id).join()) saveOrder(ids);
+    else setOrder(null);
+  }
+  function step(t: Topic, dir: -1 | 1) {
+    const ids = chat.topics.map((x) => x.id);
+    const i = ids.indexOf(t.id), j = i + dir;
+    if (j < 0 || j >= ids.length || chat.topics[j].pinned !== t.pinned) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    setMenu(null);
+    saveOrder(ids);
+  }
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setMenu(null);
     try {
@@ -116,9 +168,11 @@ function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; a
                 </span></div>
               </div>
             </div>
-            {chat.topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} active={pane && active === t.id} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })} />)}
+            {topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} active={pane && active === t.id} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })}
+              drag={chat.can_manage ? { draggable: true, dragging: dragId === t.id, onStart: () => setDragId(t.id),
+                                         onOver: () => moveOver(t.id), onEnd: endDrag } : undefined} />)}
           </div>
-          {chat.can_manage && !pane && <p className="hint center">Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
+          {chat.can_manage && !pane && <p className="hint center">Порядок топиков меняется перетаскиванием — он одинаковый у всех. Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
         </div>
       </div>
       {menu && (
@@ -127,6 +181,15 @@ function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; a
             <MenuItem icon={<Pin />} onClick={() => act(() => api.patch(`/api/admin/topics/${menu.t.id}`, { pinned: !menu.t.pinned }),
               menu.t.pinned ? "Топик откреплён" : "Топик закреплён")}>{menu.t.pinned ? "Открепить" : "Закрепить наверху"}</MenuItem>
           )}
+          {chat.can_manage && (() => {
+            const i = chat.topics.findIndex((x) => x.id === menu.t.id);
+            const up = i > 0 && chat.topics[i - 1].pinned === menu.t.pinned;
+            const down = i < chat.topics.length - 1 && chat.topics[i + 1].pinned === menu.t.pinned;
+            return <>
+              {up && <MenuItem icon={<Up />} onClick={() => step(menu.t, -1)}>Выше</MenuItem>}
+              {down && <MenuItem icon={<Down />} onClick={() => step(menu.t, 1)}>Ниже</MenuItem>}
+            </>;
+          })()}
           <MenuItem icon={menu.t.push ? <BellOff /> : <Bell />} onClick={() => { setMenu(null); setPush(chat.id, menu.t.id, !menu.t.push); }}>
             {menu.t.push ? "Выключить уведомления" : "Включить уведомления"}
           </MenuItem>

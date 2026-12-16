@@ -489,13 +489,19 @@ async def delete_topic(session: AsyncSession, topic: Topic) -> None:
     await notify_structure(session, chat)
 
 
-def topic_order(t: Topic, last_id: int | None):
-    """Как в Telegram: закреплённые — сверху (в порядке закрепления), дальше — по свежести сообщений."""
-    if t.pinned_at:
-        return (0, t.pinned_at.timestamp(), 0)
-    if last_id:
-        return (1, -last_id, 0)
-    return (2, 0, t.position)
+def topic_order(t: Topic):
+    """Закреплённые — сверху, дальше — в порядке, который задал администратор (перетаскиванием)."""
+    return (0 if t.pinned_at else 1, t.position or 0, t.id)
+
+
+async def reorder_topics(session: AsyncSession, chat: Chat, ids: list[int]) -> None:
+    """Новый порядок топиков группы: ids — топики сверху вниз; не названные остаются после них."""
+    topics = (await session.scalars(select(Topic).where(Topic.chat_id == chat.id))).all()
+    rank = {tid: i for i, tid in enumerate(ids)}
+    for i, t in enumerate(sorted(topics, key=lambda t: (rank.get(t.id, len(rank)), topic_order(t)))):
+        t.position = i
+    await session.commit()
+    await notify_structure(session, chat)
 
 
 def _norm_title(s: str) -> str:
