@@ -171,6 +171,10 @@ a { color: var(--accent); }
 .badge.quiet { background: #a7adb4; color: #fff; }
 .row.active .badge { background: #fff; color: var(--accent); }
 .section { padding: 10px 18px 4px; color: var(--text2); font-size: 13px; font-weight: 600; }
+.section.with-action { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 2px 18px; }
+.section-add { width: 30px; height: 30px; border-radius: 50%; border: 0; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; }
+.section-add svg { width: 20px; height: 20px; }
+.section-add:hover { background: rgba(51,144,236,.12); }
 .fab { position: absolute; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; box-shadow: var(--shadow); display: grid; place-items: center; }
 .fab svg { width: 26px; height: 26px; }
 

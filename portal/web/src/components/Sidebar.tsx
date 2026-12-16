@@ -8,7 +8,7 @@ import type { ChatSummary, Message, UserBrief } from "../types";
 import { listTime, preview } from "../util";
 import { CompanySwitcher } from "./Companies";
 import { UserTags } from "./Tags";
-import { Back, Close, Lock, Pencil, Search, Settings, Shield } from "./Icons";
+import { Back, Close, Lock, Plus, Search, Settings, Shield } from "./Icons";
 import { Avatar, Modal, toast, useWide } from "./ui";
 
 export function chatAvatar(c: ChatSummary, size = 52) {
@@ -202,12 +202,16 @@ export default function Sidebar() {
       </div>
       <div className="list">
         {pinned.map((c) => <ChatRow key={c.id} c={c} active={c.id === activeId} />)}
-        {rest.length > 0 && pinned.length > 0 && <div className="section">Личные чаты</div>}
+        {!q && (
+          <div className="section with-action">
+            <span>Личные чаты</span>
+            <button className="section-add" onClick={() => setMode("directory")} title="Написать сотруднику" aria-label="Написать сотруднику"><Plus /></button>
+          </div>
+        )}
         {rest.map((c) => <ChatRow key={c.id} c={c} active={c.id === activeId} />)}
         {q && <SearchResults q={q} />}
-        <div style={{ height: 90 }} />
+        <div style={{ height: 16 }} />
       </div>
-      <button className="fab" onClick={() => setMode("directory")} title="Написать сотруднику"><Pencil /></button>
       {loginCode && (
         <Modal title="Вход с нового устройства" onClose={() => useStore.setState({ loginCode: null })}
                actions={<button className="btn" onClick={() => useStore.setState({ loginCode: null })}>Понятно</button>}>
