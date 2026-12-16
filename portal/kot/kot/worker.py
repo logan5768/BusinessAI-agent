@@ -331,8 +331,6 @@ class Kot:
             return
         # служебное «ПРОПУСК» людям не показываем: нечего сказать и ничего не сделано — «думает…» просто убрать
         text = re.sub(rf"\b{SKIP}\b\.?", "", text or "", flags=re.IGNORECASE).strip()
-        # ссылки из поиска в интернете — обычным текстом: портал Markdown не показывает
-        text = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"\1 — \2", text)
         text = re.sub(r"^\s*Sources:\s*$", "Источники:", text, flags=re.MULTILINE)
         if not text and not self.house.done_for(request) and not self.house.drafts_for(request):
             with suppress(PortalError):

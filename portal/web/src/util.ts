@@ -1,3 +1,4 @@
+import { plain } from "./markdown";
 const PALETTE = ["#e17076", "#7bc862", "#e5ca77", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
 
 export function colorFor(id: number | string): string {
@@ -75,7 +76,7 @@ export function preview(kind: string, text: string): string {
   if (kind === "sticker") return "Стикер";
   if (kind === "poll") return `📊 ${text}`;
   if (kind === "deleted") return "Сообщение удалено";
-  return text;
+  return plain(text);
 }
 
 export function deviceName(ua: string): string {

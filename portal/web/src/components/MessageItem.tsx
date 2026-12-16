@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import { useStore } from "../store";
@@ -6,17 +6,10 @@ import type { Attachment, Message } from "../types";
 import { colorFor, duration, fileSize, time } from "../util";
 import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
 import { Emoji, Emojify, onlyEmoji } from "../emoji";
+import { Markdown, plain } from "../markdown";
 import DocViewer, { canPreview } from "./DocViewer";
 import { UserTags, useTagColor } from "./Tags";
 import { Avatar, toast, useLongPress } from "./ui";
-
-const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
-
-function linkify(text: string): ReactNode[] {
-  return text.split(URL_RE).map((part, i) =>
-    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : <Emojify key={i} text={part} />,
-  );
-}
 
 function Stamp({ m, out, read, overlay }: { m: Message; out: boolean; read: boolean; overlay?: boolean }) {
   return (
@@ -177,7 +170,7 @@ function Hint({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
           <span>{emoji || "🐱"} {hint.by} · подсказка</span>
           <button aria-label="Закрыть подсказку" onClick={close}>×</button>
         </div>
-        <div className="kot-hint-text">{linkify(hint.text)}</div>
+        <div className="kot-hint-text"><Markdown text={hint.text} /></div>
       </div>
     </div>
   );
@@ -299,7 +292,7 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
         {m.reply_to && !deleted && (
           <div className="quote" onClick={() => onQuote(m.reply_to!.id)}>
             <b>{m.reply_to.sender}</b>
-            <span><Emojify text={m.reply_to.text || "Сообщение"} /></span>
+            <span><Emojify text={plain(m.reply_to.text) || "Сообщение"} /></span>
           </div>
         )}
         {deleted ? (
@@ -311,7 +304,7 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
             {voices.map((a) => <Voice key={a.id} a={a} seed={a.id} />)}
             {files.map((a) => <FileCard key={a.id} a={a} />)}
             {m.kind === "poll" && m.poll && <PollView m={m} />}
-            {m.kind !== "poll" && m.text && <span className={`text ${jumbo && jumbo <= 3 ? `jumbo${jumbo}` : ""}`}>{linkify(m.text)}</span>}
+            {m.kind !== "poll" && m.text && <span className={`text ${jumbo && jumbo <= 3 ? `jumbo${jumbo}` : ""}`}>{jumbo ? <Emojify text={m.text} /> : <Markdown text={m.text} />}</span>}
           </>
         )}
         {mediaOnly ? <Stamp m={m} out={out} read={read} overlay /> : <Stamp m={m} out={out} read={read} />}

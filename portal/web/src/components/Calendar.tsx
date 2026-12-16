@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
 import { api, qs } from "../api";
@@ -18,6 +19,90 @@ const WEEK = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const pad = (n: number) => String(n).padStart(2, "0");
 const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+// Время как в профессиональных календарях: одно поле «10:00», можно напечатать («930», «9.30», «9»),
+// по клику — список с шагом 15 минут, прокрученный к выбранному. Для окончания список начинается после
+// начала и показывает длительность: «11:00 (1 ч)».
+const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const fromMin = (n: number) => `${pad(Math.floor(n / 60) % 24)}:${pad(n % 60)}`;
+
+function parseTime(raw: string): string | null {
+  const d = raw.replace(/[^\d]/g, "");
+  if (!d) return null;
+  const [h, m] = d.length <= 2 ? [+d, 0] : [+d.slice(0, d.length - 2), +d.slice(-2)];
+  return h < 24 && m < 60 ? `${pad(h)}:${pad(m)}` : null;
+}
+
+function duration(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60;
+  return [h && `${h} ч`, m && `${m} мин`].filter(Boolean).join(" ");
+}
+
+function TimeField({ value, onChange, after, placeholder }: {
+  value: string; onChange: (v: string) => void; after?: string; placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0 });
+  const [text, setText] = useState(value);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => setText(value), [value]);
+  const slots = useMemo(() => {
+    const start = after ? toMin(after) + 15 : 0;
+    const out: { t: string; note?: string }[] = [];
+    for (let n = start; n < 24 * 60; n += 15) {   // окончание — в тот же день
+      out.push({ t: fromMin(n), note: after ? duration(n - toMin(after)) : undefined });
+    }
+    return out;
+  }, [after]);
+  useEffect(() => {
+    if (!open) return;
+    const near = list.current?.querySelector(".sel") || list.current?.querySelector(`[data-t="${value ? fromMin(Math.round(toMin(value) / 15) * 15) : "09:00"}"]`);
+    near?.scrollIntoView({ block: "center" });
+    const outside = (e: Event) => !box.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node);
+    const close = (e: Event) => { if (outside(e)) setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("scroll", close, true);   // окно прокрутили — список закрываем, а не бросаем висеть
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  function commit() {
+    if (!text.trim()) { if (placeholder) onChange(""); else setText(value); return; }
+    const t = parseTime(text);
+    if (t && (!after || toMin(t) > toMin(after))) onChange(t);
+    else setText(value);
+  }
+  function pick(t: string) { onChange(t); setText(t); setOpen(false); }
+  return (
+    <div className="time-field" ref={box}>
+      <input className="input" value={text} placeholder={placeholder} inputMode="numeric" maxLength={5}
+             onFocus={(e) => {
+               // список — поверх всего (окно события прокручивается и обрезало бы его); вниз, а если не влезает — вверх
+               const r = e.target.getBoundingClientRect();
+               setPos(window.innerHeight - r.bottom > 250 ? { left: r.left, top: r.bottom + 4 }
+                                                          : { left: r.left, bottom: window.innerHeight - r.top + 4 });
+               setOpen(true); e.target.select();
+             }} onChange={(e) => setText(e.target.value)}
+             onBlur={commit}
+             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); setOpen(false); } if (e.key === "Escape") setOpen(false); }} />
+      {open && createPortal(
+        <div className="time-list" ref={list} style={pos}>
+          {placeholder && <button type="button" className={!value ? "sel" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => pick("")}>без окончания</button>}
+          {slots.map((s) => (
+            <button type="button" key={s.t} data-t={s.t} className={s.t === value ? "sel" : ""}
+                    onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s.t)}>
+              {s.t}{s.note && <small> ({s.note})</small>}
+            </button>
+          ))}
+        </div>, document.body,
+      )}
+    </div>
+  );
+}
 
 export function eventWhen(e: CalEvent, withDay = true): string {
   const s = new Date(e.starts_at);
@@ -45,6 +130,14 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
   const [allDay, setAllDay] = useState(ev?.all_day || false);
   const [notes, setNotes] = useState(ev?.notes || "");
   const [who, setWho] = useState<string[]>(ev?.tags || own.slice(0, 1));
+  // сдвиг начала двигает и окончание — длительность сохраняется (как в календарях)
+  function moveStart(t: string) {
+    if (to) {
+      const end = toMin(t) + (toMin(to) - toMin(from));
+      setTo(end < 24 * 60 ? fromMin(end) : "");
+    }
+    setFrom(t);
+  }
 
   async function save() {
     const at = (t: string) => new Date(`${date}T${allDay ? "00:00" : t}`).toISOString();
@@ -77,8 +170,9 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
       <label className="field-label">Когда</label>
       <div className="ev-when">
         <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        {!allDay && <input className="input" type="time" value={from} onChange={(e) => setFrom(e.target.value)} />}
-        {!allDay && <input className="input" type="time" value={to} onChange={(e) => setTo(e.target.value)} title="Окончание (необязательно)" />}
+        {!allDay && <TimeField value={from} onChange={moveStart} />}
+        {!allDay && <span className="time-dash">–</span>}
+        {!allDay && <TimeField value={to} onChange={setTo} after={from} placeholder="до" />}
       </div>
       <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Весь день</label>
       <label className="field-label">Описание</label>

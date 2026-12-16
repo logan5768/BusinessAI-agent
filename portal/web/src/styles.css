@@ -251,6 +251,10 @@ a { color: var(--accent); }
 .bubble.jumbo .stamp { background: var(--bg); border-radius: 10px; padding: 1px 6px; }
 .sender { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
 .text { white-space: pre-wrap; }
+.text code, .kot-hint-text code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; background: rgba(127,127,127,.15); padding: 1px 4px; border-radius: 4px; }
+.md-pre { font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: rgba(127,127,127,.12); padding: 8px 10px; border-radius: 8px; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-h { font-size: 1.05em; }
+.md-quote { display: inline-block; border-left: 3px solid var(--accent, #3390ec); padding-left: 8px; color: var(--text2); }
 img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04em; display: inline-block; user-select: text; }
 .reaction img.emoji { vertical-align: middle; margin: 0; }
 .emoji-native { line-height: 1; }
@@ -516,8 +520,18 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .ev-body small { color: var(--text2); font-size: 13px; }
 .ev-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .ev-empty { padding: 16px; color: var(--text2); text-align: center; }
-.ev-when { display: flex; gap: 6px; flex-wrap: wrap; }
-.ev-when .input { flex: 1; min-width: 110px; }
+.ev-when { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ev-when > .input { flex: 1 1 150px; min-width: 140px; }
+.time-field { position: relative; }
+.time-field .input { width: 76px; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+.time-dash { color: var(--text2); }
+.time-list { position: fixed; z-index: 1000; min-width: 150px; max-height: 232px; overflow-y: auto;
+  background: var(--bg, #fff); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 4px 0; }
+.time-list button { display: block; width: 100%; text-align: left; padding: 7px 14px; border: 0; background: none; font: inherit;
+  color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time-list button small { color: var(--text2); }
+.time-list button:hover { background: rgba(127,127,127,.12); }
+.time-list button.sel { background: rgba(51,144,236,.14); color: var(--accent, #3390ec); font-weight: 600; }
 
 /* компании на экране входа */
 .companies { margin-top: 22px; text-align: left; }
