@@ -238,7 +238,7 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
             locked={(m.sender.assistant_level || 0) > 1} classic={!!m.sender.assistant} />}
         </div>
       )}
-      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""} ${via && !deleted ? "via-kot" : ""}`} {...press}>
+      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""} ${(via || m.sender?.assistant) && !deleted ? "kot-look" : ""}`} {...press}>
         {showSender && !out && m.sender && !mediaOnly && (
           <div className="sender" style={{ color: m.sender.department && !m.sender.assistant ? tagColor(m.sender.department) : colorFor(m.sender.id) }}>
             {m.sender.name}
