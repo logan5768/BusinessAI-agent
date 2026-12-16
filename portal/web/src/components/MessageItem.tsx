@@ -7,7 +7,7 @@ import { colorFor, duration, fileSize, time } from "../util";
 import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
 import { Emoji, Emojify, onlyEmoji } from "../emoji";
 import DocViewer, { canPreview } from "./DocViewer";
-import { UserTags } from "./Tags";
+import { UserTags, useTagColor } from "./Tags";
 import { Avatar, toast, useLongPress } from "./ui";
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
@@ -158,8 +158,9 @@ function PollView({ m }: { m: Message }) {
 interface Props {
   m: Message;
   out: boolean;
-  showSender: boolean;
-  tail: boolean;
+  group: boolean;          // групповой чат: аватары и имена
+  first: boolean;          // первое в блоке подряд идущих от одного человека — имя с тегом
+  tail: boolean;           // последнее в блоке — аватар и хвостик
   read: boolean;
   highlight: boolean;
   onMenu: (m: Message, x: number, y: number) => void;
@@ -167,9 +168,11 @@ interface Props {
   onQuote: (id: number) => void;
 }
 
-function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpenMedia, onQuote }: Props) {
+function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOpenMedia, onQuote }: Props) {
   const me = useStore((s) => s.me);
   const press = useLongPress((x, y) => onMenu(m, x, y));
+  const tagColor = useTagColor();
+  const showSender = group && first;
 
   if (m.kind === "service") return <div className="service">{m.text}</div>;
 
@@ -196,17 +199,17 @@ function MessageItem({ m, out, showSender, tail, read, highlight, onMenu, onOpen
   }
 
   return (
-    <div className={`msg-row ${out ? "out" : ""} ${tail ? "tail" : ""}`} data-mid={m.id}>
-      {!out && showSender !== undefined && (
+    <div className={`msg-row ${out ? "out" : ""} ${tail ? "tail" : ""} ${first ? "first" : ""}`} data-mid={m.id}>
+      {!out && group && (
         <div className="avatar-slot">
-          {tail && m.sender && showSender && <Avatar id={m.sender.id} name={m.sender.name} size={34}
+          {tail && m.sender && <Avatar id={m.sender.id} name={m.sender.name} size={34}
             emoji={m.sender.assistant ? useStore.getState().company?.assistants?.[String(m.sender.assistant_level || 1)]?.emoji : undefined}
             locked={(m.sender.assistant_level || 0) > 1} classic={!!m.sender.assistant} />}
         </div>
       )}
       <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""}`} {...press}>
         {showSender && !out && m.sender && !mediaOnly && (
-          <div className="sender" style={{ color: colorFor(m.sender.id) }}>
+          <div className="sender" style={{ color: m.sender.department && !m.sender.assistant ? tagColor(m.sender.department) : colorFor(m.sender.id) }}>
             {m.sender.name}
             {!m.sender.assistant && <UserTags department={m.sender.department} tags={m.sender.tags} small />}
           </div>

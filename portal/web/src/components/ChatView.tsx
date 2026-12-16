@@ -433,8 +433,11 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
     const prev = messages[i - 1];
     const next = messages[i + 1];
     const newDay = !prev || !sameDay(prev.created_at, m.created_at);
-    const sameNext = next && next.sender?.id === m.sender?.id && sameDay(next.created_at, m.created_at) && next.kind !== "service";
-    const samePrev = prev && !newDay && prev.sender?.id === m.sender?.id && prev.kind !== "service";
+    // блок — подряд от одного человека без пауз дольше 5 минут
+    const near = (a: Message, b: Message) => a.sender?.id === b.sender?.id && a.kind !== "service" && b.kind !== "service"
+      && sameDay(a.created_at, b.created_at) && Math.abs(+new Date(b.created_at) - +new Date(a.created_at)) < 5 * 60_000;
+    const sameNext = next && near(m, next);
+    const samePrev = prev && !newDay && near(prev, m);
     return { m, newDay, tail: !sameNext, first: !samePrev };
   }), [messages]);
 
@@ -475,7 +478,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
           {items.map(({ m, newDay, tail, first }) => (
             <Fragment key={m.id}>
               {newDay && <div className="day">{dayLabel(m.created_at)}</div>}
-              <MessageItem m={m} out={m.sender?.id === me.id} showSender={isGroup && first} tail={tail}
+              <MessageItem m={m} out={m.sender?.id === me.id} group={isGroup} first={first} tail={tail}
                 read={peerRead >= m.id} highlight={highlight === m.id}
                 onMenu={(mm, x, y) => setMenu({ m: mm, x, y })}
                 onOpenMedia={(a, all) => setLightbox({ items: all, index: all.indexOf(a) })}
