@@ -167,3 +167,31 @@ export function GroupEditor({ group, onDone, onClose, endpoint, heading, hint }:
     </Modal>
   );
 }
+
+/** Новая группа (только владелец): название и кто участвует. onDone получает id созданной группы. */
+export function NewGroupDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: number) => void }) {
+  const [title, setTitle] = useState("");
+  const [level, setLevel] = useState(1);
+  async function create() {
+    try {
+      const g = await api.post<{ id: number }>("/api/admin/groups", { title, level });
+      onDone(g.id);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  return (
+    <Modal title="Новая группа" onClose={onClose} actions={<>
+      <button className="btn flat" onClick={onClose}>Отмена</button>
+      <button className="btn" disabled={!title.trim()} onClick={create}>Создать</button>
+    </>}>
+      <label className="field-label">Название</label>
+      <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+      <label className="field-label">Кто участвует</label>
+      <div className="chips">
+        <button className={`chip ${level === 1 ? "on" : ""}`} onClick={() => setLevel(1)}>Все сотрудники</button>
+        <button className={`chip ${level === 2 ? "on" : ""}`} onClick={() => setLevel(2)}>Только второй уровень</button>
+      </div>
+    </Modal>
+  );
+}

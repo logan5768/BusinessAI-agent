@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
 import { Back, Copy, Lock, QrIcon, Shield, Trash } from "../components/Icons";
-import { GroupEditor, TopicEditor } from "../components/editors";
+import { GroupEditor, NewGroupDialog, TopicEditor } from "../components/editors";
 import { Avatar, Modal, Toggle, TopicIcon, ask, toast } from "../components/ui";
 import { useStore } from "../store";
 import { PALETTE, UserTags, useTagColor } from "../components/Tags";
@@ -268,23 +268,13 @@ function Groups() {
   const [list, setList] = useState<AdminGroup[]>([]);
   const [editing, setEditing] = useState<{ group: AdminGroup; topic: Partial<AdminTopic> } | null>(null);
   const [editGroup, setEditGroup] = useState<AdminGroup | null>(null);
-  const [newGroup, setNewGroup] = useState<{ title: string; level: number } | null>(null);
+  const [newGroup, setNewGroup] = useState(false);
   const load = () => api.get<AdminGroup[]>("/api/admin/groups").then(setList).catch((e) => toast(e.message));
   useEffect(() => { load(); }, []);
 
-  async function createGroup() {
-    try {
-      await api.post("/api/admin/groups", newGroup);
-      setNewGroup(null);
-      load();
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  }
-
   return (
     <div className="page-inner">
-      {me.role === "owner" && <button className="btn" style={{ marginBottom: 12 }} onClick={() => setNewGroup({ title: "", level: 1 })}>Новая группа</button>}
+      {me.role === "owner" && <button className="btn" style={{ marginBottom: 12 }} onClick={() => setNewGroup(true)}>Новая группа</button>}
       {list.map((g) => (
         <div className="card-box" key={g.id}>
           <h4 style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -307,20 +297,7 @@ function Groups() {
       {editing && <TopicEditor groupId={editing.group.id} level={editing.group.level} topic={editing.topic} onClose={() => setEditing(null)}
                                onDone={() => { setEditing(null); load(); }} />}
       {editGroup && <GroupEditor group={editGroup} onClose={() => setEditGroup(null)} onDone={() => { setEditGroup(null); load(); }} />}
-      {newGroup && (
-        <Modal title="Новая группа" onClose={() => setNewGroup(null)} actions={<>
-          <button className="btn flat" onClick={() => setNewGroup(null)}>Отмена</button>
-          <button className="btn" disabled={!newGroup.title.trim()} onClick={createGroup}>Создать</button>
-        </>}>
-          <label className="field-label">Название</label>
-          <input className="input" value={newGroup.title} onChange={(e) => setNewGroup({ ...newGroup, title: e.target.value })} autoFocus />
-          <label className="field-label">Кто участвует</label>
-          <div className="chips">
-            <button className={`chip ${newGroup.level === 1 ? "on" : ""}`} onClick={() => setNewGroup({ ...newGroup, level: 1 })}>Все сотрудники</button>
-            <button className={`chip ${newGroup.level === 2 ? "on" : ""}`} onClick={() => setNewGroup({ ...newGroup, level: 2 })}>Только второй уровень</button>
-          </div>
-        </Modal>
-      )}
+      {newGroup && <NewGroupDialog onClose={() => setNewGroup(false)} onDone={() => { setNewGroup(false); load(); }} />}
     </div>
   );
 }

@@ -171,10 +171,13 @@ a { color: var(--accent); }
 .badge.quiet { background: #a7adb4; color: #fff; }
 .row.active .badge { background: #fff; color: var(--accent); }
 .section { padding: 10px 18px 4px; color: var(--text2); font-size: 13px; font-weight: 600; }
-.section.with-action { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 2px 18px; }
-.section-add { width: 30px; height: 30px; border-radius: 50%; border: 0; background: none; color: var(--accent); display: grid; place-items: center; cursor: pointer; }
-.section-add svg { width: 20px; height: 20px; }
-.section-add:hover { background: rgba(51,144,236,.12); }
+/* «создать группу» / «новый чат»: кружок с плюсом в колонке аватаров */
+.row.add-row { width: calc(100% - 12px); border: 0; background: none; font: inherit; text-align: left; cursor: pointer; align-items: center; }
+.add-circle { width: 52px; height: 52px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  border: 2px dashed rgba(51,144,236,.45); color: var(--accent); transition: background .15s, border-color .15s; }
+.add-circle svg { width: 24px; height: 24px; }
+.row.add-row:hover .add-circle { background: rgba(51,144,236,.1); border-color: var(--accent); }
+.add-label { color: var(--accent); font-weight: 500; }
 .fab { position: absolute; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; box-shadow: var(--shadow); display: grid; place-items: center; }
 .fab svg { width: 26px; height: 26px; }
 

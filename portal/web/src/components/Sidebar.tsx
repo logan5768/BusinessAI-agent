@@ -7,6 +7,7 @@ import { useStore } from "../store";
 import type { ChatSummary, Message, UserBrief } from "../types";
 import { listTime, preview } from "../util";
 import { CompanySwitcher } from "./Companies";
+import { NewGroupDialog } from "./editors";
 import { UserTags } from "./Tags";
 import { Back, Close, Lock, Plus, Search, Settings, Shield } from "./Icons";
 import { Avatar, Modal, toast, useWide } from "./ui";
@@ -149,6 +150,7 @@ export default function Sidebar() {
   const { chats, me, loginCode } = useStore();
   const [mode, setMode] = useState<"list" | "directory">("list");
   const [q, setQ] = useState("");
+  const [newGroup, setNewGroup] = useState(false);
   const activeId = Number(loc.pathname.match(/^\/chat\/(\d+)/)?.[1] || 0);
   const wide = useWide();
   const rail = wide && mode === "list" && chats.some((c) => c.id === activeId && c.kind === "group");
@@ -202,16 +204,26 @@ export default function Sidebar() {
       </div>
       <div className="list">
         {pinned.map((c) => <ChatRow key={c.id} c={c} active={c.id === activeId} />)}
+        {!q && me?.role === "owner" && (
+          <button className="row add-row" onClick={() => setNewGroup(true)}>
+            <span className="add-circle"><Plus /></span><span className="add-label">Создать группу</span>
+          </button>
+        )}
+        {!q && <div className="section">Личные чаты</div>}
         {!q && (
-          <div className="section with-action">
-            <span>Личные чаты</span>
-            <button className="section-add" onClick={() => setMode("directory")} title="Написать сотруднику" aria-label="Написать сотруднику"><Plus /></button>
-          </div>
+          <button className="row add-row" onClick={() => setMode("directory")}>
+            <span className="add-circle"><Plus /></span><span className="add-label">Новый чат</span>
+          </button>
         )}
         {rest.map((c) => <ChatRow key={c.id} c={c} active={c.id === activeId} />)}
         {q && <SearchResults q={q} />}
         <div style={{ height: 16 }} />
       </div>
+      {newGroup && <NewGroupDialog onClose={() => setNewGroup(false)} onDone={async (id) => {
+        setNewGroup(false);
+        await useStore.getState().loadChats();
+        nav(`/chat/${id}`);
+      }} />}
       {loginCode && (
         <Modal title="Вход с нового устройства" onClose={() => useStore.setState({ loginCode: null })}
                actions={<button className="btn" onClick={() => useStore.setState({ loginCode: null })}>Понятно</button>}>
