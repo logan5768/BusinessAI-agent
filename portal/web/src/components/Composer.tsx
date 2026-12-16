@@ -251,8 +251,9 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
                     sendFiles(files);
                   }
                 }} />
-              {text.trim() && !listening && speechApi() && (
-                <button className="icon-btn" onClick={dictate} title="Продолжить голосом"><Mic width={22} /></button>
+              {speechApi() && (
+                <button className={`icon-btn mic-btn ${listening ? "on" : ""}`} onClick={dictate} disabled={busy}
+                        title={listening ? "Остановить голосовой набор" : "Голосовой набор"}><Mic /></button>
               )}
               {!editing && (
                 <button className="icon-btn" title="Фото, файл или опрос" onClick={(e) => {
@@ -267,12 +268,8 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
                 }} />
               ))}
             </div>
-            {listening ? (
-              <button className="send-btn dictating" onClick={dictate} title="Остановить голосовой набор"><Mic /></button>
-            ) : text.trim() || editing || !speechApi() ? (
+            {(text.trim() || editing) && (
               <button className="send-btn" onClick={sendText} disabled={busy || !text.trim()} title="Отправить"><Send /></button>
-            ) : (
-              <button className="send-btn" onClick={dictate} disabled={busy} title="Голосовой набор"><Mic /></button>
             )}
           </>
         )}

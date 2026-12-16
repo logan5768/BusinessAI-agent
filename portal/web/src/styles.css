@@ -700,7 +700,7 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .offer-actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .offer-actions button:disabled { opacity: .6; cursor: default; }
 
-/* голосовой набор: кнопка микрофона пульсирует, пока идёт диктовка */
-.send-btn.dictating { background: var(--danger, #e53935); animation: dictate 1.2s ease-in-out infinite; }
-@keyframes dictate { 0%, 100% { box-shadow: 0 0 0 0 rgba(229,57,53,.45); } 50% { box-shadow: 0 0 0 8px rgba(229,57,53,0); } }
-@media (prefers-reduced-motion: reduce) { .send-btn.dictating { animation: none; } }
+/* голосовой набор: серая иконка в поле, как смайлик и скрепка; во время диктовки — красная и пульсирует */
+.mic-btn.on { color: var(--danger, #e53935); animation: dictate 1.2s ease-in-out infinite; border-radius: 50%; }
+@keyframes dictate { 0%, 100% { box-shadow: 0 0 0 0 rgba(229,57,53,.35); } 50% { box-shadow: 0 0 0 6px rgba(229,57,53,0); } }
+@media (prefers-reduced-motion: reduce) { .mic-btn.on { animation: none; } }
