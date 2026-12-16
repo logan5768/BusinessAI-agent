@@ -211,7 +211,7 @@ function OfferCard({ m, group, out }: { m: Message; group: boolean; out: boolean
   return (
     <div className={`hint-row ${out ? "out" : ""} ${group && !out ? "with-avatar" : ""}`}>
       <div className="kot-hint offer">
-        <div className="kot-hint-head"><span>{emoji || "🐱"} {offer.by} · видите только вы</span></div>
+        <div className="kot-hint-head"><span>{emoji || "🐱"} {offer.by} · подсказка</span></div>
         {offer.status === "accepted" ? (
           <div className="kot-hint-text">⏰ Напомню {names} — {when}: «{offer.text}»</div>
         ) : (

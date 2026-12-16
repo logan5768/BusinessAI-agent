@@ -367,7 +367,8 @@ async def offer_reminder(ctx: Ctx, a: dict) -> str:
     when = "когда появится в портале" if on_online else f"в {a.get('at')}"
     question = str(a.get("question") or f"Напомнить: {names} — {when}?").strip()
     await ctx.portal.offer(ctx.message_id, question, text, [e["id"] for e in targets], any_of, on_online, due)
-    return f"Предложение автору показано ({names}, {when}). Больше ничего не пиши — ответь ПРОПУСК."
+    return (f"Предложение показано автору под его сообщением — видит только он ({names}, {when}). "
+            "Не пересказывай его: автор сам нажмёт «Напомнить» или «Не надо».")
 
 
 async def cancel_linked_reminder(ctx: Ctx, a: dict) -> str:

@@ -39,6 +39,7 @@ services:
     restart: unless-stopped
     env_file: kot1.env
     environment:
+      KOT_WEB: ${KOT_WEB:-1}   # интернет на чтение: поиск и открытие страниц
       PORTAL_URL: http://server:8000
       ASSISTANT_TOKEN: ${DEMO_ASSISTANT_TOKEN_1:?задайте DEMO_ASSISTANT_TOKEN_1 в .env}
     volumes:
@@ -54,6 +55,7 @@ services:
     restart: unless-stopped
     env_file: kot2.env
     environment:
+      KOT_WEB: ${KOT_WEB:-1}   # интернет на чтение: поиск и открытие страниц
       PORTAL_URL: http://server:8000
       ASSISTANT_TOKEN: ${DEMO_ASSISTANT_TOKEN_2:?задайте DEMO_ASSISTANT_TOKEN_2 в .env}
     volumes:

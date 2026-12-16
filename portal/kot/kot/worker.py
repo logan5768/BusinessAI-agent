@@ -288,6 +288,7 @@ class Kot:
         except Exception as e:  # noqa: BLE001 — подсказка необязательна
             log.warning("hint failed: %s", e)
             return
+        log.info("hint for message %s: %s", msg["id"], out[:120].replace(chr(10), " ") or "(empty)")
         if not out or SKIP in out.upper():
             return
         with suppress(PortalError):
@@ -327,6 +328,15 @@ class Kot:
             log.error("ai failed: %s", e)
             with suppress(PortalError):
                 await self.portal.edit(answer_id, text="⚠️ Не получилось получить ответ. Попробуйте чуть позже.")
+            return
+        # служебное «ПРОПУСК» людям не показываем: нечего сказать и ничего не сделано — «думает…» просто убрать
+        text = re.sub(rf"\b{SKIP}\b\.?", "", text or "", flags=re.IGNORECASE).strip()
+        # ссылки из поиска в интернете — обычным текстом: портал Markdown не показывает
+        text = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"\1 — \2", text)
+        text = re.sub(r"^\s*Sources:\s*$", "Источники:", text, flags=re.MULTILINE)
+        if not text and not self.house.done_for(request) and not self.house.drafts_for(request):
+            with suppress(PortalError):
+                await self.portal.delete(answer_id)
             return
         # сделанное сразу (сообщение коллеге, напоминание, событие) — строками под ответом, у каждого «Отменить»
         done = self.house.done_for(request)

@@ -328,3 +328,16 @@ async def test_nightly_digest_and_people_memory(people, make_kot):
     assert _who(staff, "Ваня", house=kot.house)["id"] == me["id"]
     out, err = await call(ctx, "read_digest", {})
     assert not err and "почистить сетку" in out
+
+
+async def test_service_word_never_shown(people, make_kot):
+    """Модель ответила служебным «ПРОПУСК» и ничего не сделала — «думает…» убирается, слово людям не видно."""
+    (_, _), (emp, me) = people
+    kot = make_kot(1)
+    engines.override = Script(lambda p, ctx: _const("ПРОПУСК"))
+    chat = await assistant_chat(emp, 1)
+    task = (await emp.post(f"/api/chats/{chat}/messages", json={"text": "Спасибо, понял"})).json()
+    await drain(kot)
+    msgs = await last_messages(emp, chat)
+    assert [m["id"] for m in msgs][-1] == task["id"]
+    assert all("ПРОПУСК" not in (m["text"] or "") for m in msgs)
