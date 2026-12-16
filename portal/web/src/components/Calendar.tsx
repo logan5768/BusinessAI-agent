@@ -43,13 +43,12 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
   const [from, setFrom] = useState(hhmm(start));
   const [to, setTo] = useState(ev?.ends_at ? hhmm(new Date(ev.ends_at)) : "");
   const [allDay, setAllDay] = useState(ev?.all_day || false);
-  const [place, setPlace] = useState(ev?.place || "");
   const [notes, setNotes] = useState(ev?.notes || "");
   const [who, setWho] = useState<string[]>(ev?.tags || own.slice(0, 1));
 
   async function save() {
     const at = (t: string) => new Date(`${date}T${allDay ? "00:00" : t}`).toISOString();
-    const body = { title, starts_at: at(from), ends_at: !allDay && to ? at(to) : null, all_day: allDay, place, notes, tags: who };
+    const body = { title, starts_at: at(from), ends_at: !allDay && to ? at(to) : null, all_day: allDay, notes, tags: who };
     try {
       if (ev) await api.patch(`/api/events/${ev.id}`, body);
       else await api.post(`/api/chats/${chat.id}/events`, body);
@@ -82,8 +81,6 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
         {!allDay && <input className="input" type="time" value={to} onChange={(e) => setTo(e.target.value)} title="Окончание (необязательно)" />}
       </div>
       <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Весь день</label>
-      <label className="field-label">Место</label>
-      <input className="input" value={place} maxLength={200} onChange={(e) => setPlace(e.target.value)} />
       <label className="field-label">Описание</label>
       <textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       <TagPicker label={admin ? "Тег события (пусто — для всех)" : "Тег события — ваш отдел или ваш тег"} value={who} options={tags} onChange={setWho} />
@@ -164,7 +161,7 @@ export default function Calendar({ chat, forum }: { chat: ChatDetail; forum?: bo
       <div className="ev-time">{eventWhen(e, false)}</div>
       <div className="ev-body">
         <b><Emojify text={e.title} /></b>
-        {(e.place || e.notes) && <small>{[e.place, e.notes].filter(Boolean).join(" · ")}</small>}
+        {e.notes && <small>{e.notes}</small>}
         <span className="ev-tags">{e.tags.length ? e.tags.map((t) => <i key={t} style={cv(tagColor(t))}>{t}</i>)
           : <i style={cv(ACCENT)}>Для всех</i>}</span>
       </div>
@@ -237,7 +234,7 @@ export default function Calendar({ chat, forum }: { chat: ChatDetail; forum?: bo
           <div className="card-box">
             <button className="ev-add" onClick={() => setEdit("new")}>
               <span className="ev-add-plus" style={cv(ownTags[0] ? tagColor(ownTags[0]) : ACCENT)}><Plus width={18} /></span>
-              <span>Добавить событие{ownTags[0] ? <> отдела <b>{ownTags[0]}</b></> : ""}</span>
+              <span>Добавить событие</span>
             </button>
             {mineList.map(row)}
           </div>
