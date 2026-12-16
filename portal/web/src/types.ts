@@ -53,6 +53,7 @@ export interface ChatSummary {
   unread: number;
   last_message: { id: number; text: string; kind: string; created_at: string; sender: string | null } | null;
   pinned: boolean;
+  removable?: boolean;   // группа, которую владелец может удалить
   last_message_at: string | null;
 }
 

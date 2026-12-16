@@ -335,6 +335,20 @@ async def _tags_changed(session: AsyncSession) -> None:
     await hub.to_users(hub.online_users(), {"type": "tags_changed"})
 
 
+@router.delete("/groups/{chat_id}")
+async def remove_group(chat_id: int, admin: User = Depends(require_admin),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    """Удалить группу со всем содержимым — только владелец компании."""
+    from ..models import Chat
+    if admin.role != "owner":
+        raise HTTPException(403, "Удалять группы может только владелец")
+    chat = await session.get(Chat, chat_id)
+    if chat is None or chat.kind != "group":
+        raise HTTPException(404, "Нет такой группы")
+    await chats.delete_group(session, chat)
+    return {"ok": True}
+
+
 @router.delete("/topics/{topic_id}")
 async def remove_topic(topic_id: int, admin: User = Depends(require_admin),
                        session: AsyncSession = Depends(get_session)) -> dict:

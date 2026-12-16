@@ -142,3 +142,19 @@ async def test_other_loud_topics_stay_regular(owner, make_client):
     assert [t["title"] for t in topics if t["system"] == "alerts"] == ["Оповещения"]
     assert next(t for t in topics if t["title"] == "Всем")["system"] is None
     assert (await owner.delete(f"/api/admin/topics/{r.json()['id']}")).status_code == 200
+
+
+async def test_owner_deletes_group(owner, make_client):
+    (a, _), _, _ = await people(owner, make_client)
+    created = (await owner.post("/api/admin/groups", json={"title": "Временная", "level": 1})).json()
+    gid = created["id"]
+    chat = (await owner.get(f"/api/chats/{gid}")).json()
+    await owner.post(f"/api/chats/{gid}/messages", json={"topic_id": chat["topics"][0]["id"], "text": "привет"})
+    # удалить может только владелец
+    assert (await a.delete(f"/api/admin/groups/{gid}")).status_code == 403
+    assert (await owner.delete(f"/api/admin/groups/{gid}")).status_code == 200
+    assert (await owner.get(f"/api/chats/{gid}")).status_code in (403, 404)
+    assert gid not in [c["id"] for c in (await a.get("/api/chats")).json()]
+    # группу из настроек компании удалить нельзя — она вернётся при запуске
+    g = await main_group(a)
+    assert (await owner.delete(f"/api/admin/groups/{g['id']}")).status_code == 403

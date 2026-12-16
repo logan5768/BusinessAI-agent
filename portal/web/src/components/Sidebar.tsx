@@ -9,8 +9,8 @@ import { listTime, preview } from "../util";
 import { CompanySwitcher } from "./Companies";
 import { NewGroupDialog } from "./editors";
 import { UserTags } from "./Tags";
-import { Back, Close, Lock, Plus, Search, Settings, Shield } from "./Icons";
-import { Avatar, Modal, toast, useWide } from "./ui";
+import { Back, Close, Lock, Plus, Search, Settings, Shield, Trash } from "./Icons";
+import { Avatar, Menu, MenuItem, Modal, ask, toast, useLongPress, useWide } from "./ui";
 
 export function chatAvatar(c: ChatSummary, size = 52) {
   const assistants = useStore.getState().company?.assistants || {};
@@ -30,6 +30,21 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
   const nav = useNavigate();
   useStore((s) => s.online); // перерисовка при смене «в сети»
   const lm = c.last_message;
+  const owner = useStore((s) => s.me?.role === "owner");
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const press = useLongPress((x, y) => owner && c.removable && setMenu({ x, y }));
+  async function removeGroup() {
+    setMenu(null);
+    if (!await ask(`Удалить группу «${c.title}» со всеми топиками, сообщениями и файлами? Это нельзя отменить.`)) return;
+    try {
+      await api.del(`/api/admin/groups/${c.id}`);
+      await useStore.getState().loadChats();
+      if (active) nav("/");
+      toast("Группа удалена");
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  }
   async function hide(e: React.MouseEvent) {
     e.stopPropagation();
     try {
@@ -42,7 +57,15 @@ function ChatRow({ c, active }: { c: ChatSummary; active: boolean }) {
     }
   }
   return (
-    <div className={`row ${active ? "active" : ""}`} onClick={() => nav(`/chat/${c.id}`)}>
+    <div className={`row ${active ? "active" : ""}`} onClick={() => nav(`/chat/${c.id}`)} {...(owner && c.removable ? press : {})}>
+      {menu && (
+        // меню рисуется поверх (портал), но события React всплывают к строке — не открывать чат по клику в меню
+        <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+          <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+            <MenuItem icon={<Trash />} danger onClick={removeGroup}>Удалить группу</MenuItem>
+          </Menu>
+        </span>
+      )}
       {chatAvatar(c)}
       <div className="body">
         <div className="line">

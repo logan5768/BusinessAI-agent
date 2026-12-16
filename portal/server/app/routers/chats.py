@@ -50,6 +50,7 @@ async def chat_summary(session: AsyncSession, user: User, chat: Chat) -> dict:
                         "sender": sender.full_name if sender else None}
     return {"id": chat.id, "kind": chat.kind, "title": title, "icon": chat.icon, "level": chat.level, "peer": peer,
             "unread": unread, "last_message": last_payload, "pinned": chat.kind in ("assistant", "group"),
+            "removable": chat.kind == "group" and not chat.key,   # группа не из настроек компании — владелец может удалить
             "last_message_at": chat.last_message_at}
 
 

@@ -537,6 +537,32 @@ async def delete_topic(session: AsyncSession, topic: Topic) -> None:
     await notify_structure(session, chat)
 
 
+async def delete_group(session: AsyncSession, chat: Chat) -> None:
+    """Удалить группу целиком: топики, сообщения, файлы, события, закрепы, отметки прочтения.
+    Группы из настроек компании (key задан) не удаляются — при запуске они создаются заново."""
+    from .models import Attachment, Event, Pin
+    if chat.kind != "group":
+        raise HTTPException(422, "Удалить можно только группу")
+    if chat.key:
+        raise HTTPException(403, "Эта группа задана в настройках компании — убрать её можно только там")
+    members = await chat_member_ids(session, chat.id)
+    atts = (await session.scalars(select(Attachment).join(Message, Message.id == Attachment.message_id)
+                                  .where(Message.chat_id == chat.id))).all()
+    for a in atts:
+        storage_delete(a)
+    for model in (ReadState, Pin, Event, Message, Topic, ChatMember):
+        await session.execute(delete(model).where(model.chat_id == chat.id))
+    await session.delete(chat)
+    await session.commit()
+    await hub.to_users(members or hub.online_users(), {"type": "chats_changed", "chat_id": chat.id, "deleted": True})
+
+
+def storage_delete(a) -> None:
+    from .storage import storage
+    storage.delete(a.level, a.key)
+    storage.delete(a.level, a.thumb_key)
+
+
 def topic_order(t: Topic):
     """Закреплённые — сверху, дальше — в порядке, который задал администратор (перетаскиванием)."""
     return (0 if t.pinned_at else 1, t.position or 0, t.id)
