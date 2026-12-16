@@ -9,7 +9,7 @@ import { listTime, preview } from "../util";
 import { CompanySwitcher } from "./Companies";
 import { UserTags } from "./Tags";
 import { Back, Close, Lock, Pencil, Search, Settings, Shield } from "./Icons";
-import { Avatar, Modal, toast } from "./ui";
+import { Avatar, Modal, toast, useWide } from "./ui";
 
 export function chatAvatar(c: ChatSummary, size = 52) {
   const assistants = useStore.getState().company?.assistants || {};
@@ -150,8 +150,28 @@ export default function Sidebar() {
   const [mode, setMode] = useState<"list" | "directory">("list");
   const [q, setQ] = useState("");
   const activeId = Number(loc.pathname.match(/^\/chat\/(\d+)/)?.[1] || 0);
+  const wide = useWide();
+  const rail = wide && mode === "list" && chats.some((c) => c.id === activeId && c.kind === "group");
 
   if (mode === "directory") return <aside className="sidebar"><Directory onClose={() => setMode("list")} /></aside>;
+
+  if (rail) {
+    return (
+      <aside className="sidebar rail">
+        <div className="header">
+          <button className="icon-btn" onClick={() => nav("/")} title="Все чаты и поиск"><Search /></button>
+        </div>
+        <div className="list">
+          {chats.map((c) => (
+            <div key={c.id} className={`rail-item ${c.id === activeId ? "active" : ""}`} title={c.title} onClick={() => nav(`/chat/${c.id}`)}>
+              {chatAvatar(c, 48)}
+              {c.unread > 0 && <span className="badge">{c.unread}</span>}
+            </div>
+          ))}
+        </div>
+      </aside>
+    );
+  }
 
   const filtered = q ? chats.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())) : chats;
   const pinned = filtered.filter((c) => c.pinned);

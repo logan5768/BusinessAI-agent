@@ -162,6 +162,19 @@ export function Toasts() {
   return text ? <div className="toast">{text}</div> : null;
 }
 
+/** Широкий экран (десктоп): группа открывается как в Telegram — полоса чатов, топики и топик рядом. */
+const WIDE = "(min-width: 800px)";
+export function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
 export function Spinner() {
   return <div className="spinner" />;
 }

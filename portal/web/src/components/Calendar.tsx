@@ -103,7 +103,7 @@ function onColor(hex: string) {
 
 const MINE_KEY = "calendar:only-mine";
 
-export default function Calendar({ chat }: { chat: ChatDetail }) {
+export default function Calendar({ chat, forum }: { chat: ChatDetail; forum?: boolean }) {
   const nav = useNavigate();
   const tagColor = useTagColor();
   const me = useStore((s) => s.me)!;
@@ -174,7 +174,7 @@ export default function Calendar({ chat }: { chat: ChatDetail }) {
   return (
     <>
       <div className="header">
-        <button className="icon-btn" onClick={() => nav(`/chat/${chat.id}`)}><Back /></button>
+        {!forum && <button className="icon-btn" onClick={() => nav(`/chat/${chat.id}`)}><Back /></button>}
         <div className="title"><b>Календарь</b><small><Emojify text={chat.title} /></small></div>
       </div>
       <div className="page">

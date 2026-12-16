@@ -125,6 +125,23 @@ a { color: var(--accent); }
 .search-box { flex: 1; display: flex; align-items: center; background: var(--bg2); border-radius: 22px; padding: 0 12px; height: 40px; gap: 8px; color: var(--text2); }
 .search-box input { flex: 1; border: 0; background: none; outline: none; min-width: 0; }
 .list { flex: 1; overflow-y: auto; min-height: 0; }
+/* десктоп, открыта группа: узкая полоса чатов, колонка топиков и топик — как в Telegram */
+.sidebar.rail { width: 76px; }
+.sidebar.rail .header { justify-content: center; padding: 0; }
+.rail .list { padding: 4px 0; scrollbar-width: none; }
+.rail-item { position: relative; display: grid; place-items: center; margin: 2px 8px; padding: 5px 0; border-radius: 12px; cursor: pointer; }
+.rail-item:hover { background: var(--bg-hover); }
+.rail-item.active { background: var(--accent-soft); }
+.rail-item.active::before { content: ""; position: absolute; left: -8px; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.rail-item .badge { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; box-shadow: 0 0 0 2px var(--bg); }
+.forum { flex: 1; display: flex; min-height: 0; }
+.topics-pane { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--border); }
+.topics-pane .page { background: var(--bg); }
+.topics-pane .page-inner { padding: 0; }
+.topics-pane .card-box { border-radius: 0; margin: 0; }
+.topics-pane .row { padding: 7px 10px; }
+.forum-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
+@media (max-width: 1099px) { .topics-pane { width: 290px; } }
 .row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin: 0 6px; border-radius: 10px; cursor: pointer; user-select: none; }
 .row:hover { background: var(--bg-hover); }
 .row.active { background: var(--accent); color: var(--accent-text); }

@@ -16,7 +16,7 @@ import Calendar, { eventWhen } from "./Calendar";
 import { GroupEditor, TopicEditor } from "./editors";
 import { UserTags, useTagColor } from "./Tags";
 import MessageItem from "./MessageItem";
-import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, ask, toast, useLongPress } from "./ui";
+import { Avatar, Menu, MenuItem, Modal, Spinner, TopicIcon, ask, toast, useLongPress, useWide } from "./ui";
 
 const EMPTY: Message[] = [];
 
@@ -35,11 +35,11 @@ async function setPush(chatId: number, topicId: number | null, push: boolean) {
   }
 }
 
-function TopicRow({ chat, t, onMenu }: { chat: ChatDetail; t: Topic; onMenu: (t: Topic, x: number, y: number) => void }) {
+function TopicRow({ chat, t, active, onMenu }: { chat: ChatDetail; t: Topic; active?: boolean; onMenu: (t: Topic, x: number, y: number) => void }) {
   const nav = useNavigate();
   const press = useLongPress((x, y) => onMenu(t, x, y));
   return (
-    <div className="row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)} {...press}>
+    <div className={`row ${active ? "active" : ""}`} style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?topic=${t.id}`)} {...press}>
       {topicIcon(t, 44, chat.level)}
       <div className="body">
         <div className="line">
@@ -61,7 +61,8 @@ function TopicRow({ chat, t, onMenu }: { chat: ChatDetail; t: Topic; onMenu: (t:
   );
 }
 
-function TopicList({ chat }: { chat: ChatDetail }) {
+/** Топики группы. pane — колонка рядом с открытым топиком (десктоп), active — открытый топик (0 — календарь). */
+function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; active?: number | null }) {
   const myDept = useStore((s) => s.me?.department);
   const tagColor = useTagColor();
   const today = new Date().toDateString();
@@ -102,7 +103,7 @@ function TopicList({ chat }: { chat: ChatDetail }) {
       <div className="page">
         <div className="page-inner">
           <div className="card-box">
-            <div className="row cal-row" style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?calendar=1`)}>
+            <div className={`row cal-row ${pane && active === 0 ? "active" : ""}`} style={{ margin: 0, borderRadius: 0 }} onClick={() => nav(`/chat/${chat.id}?calendar=1`)}>
               <div className={`topic-icon ${todayMine ? "cal-today" : ""}`} style={{ width: 44, height: 44, "--c": tagColor(myDept || "") } as React.CSSProperties}
                 title={todayMine ? "Сегодня есть событие вашего отдела" : undefined}>
                 <span className="cal-emoji"><Emoji e="📅" size={32} /></span>
@@ -115,9 +116,9 @@ function TopicList({ chat }: { chat: ChatDetail }) {
                 </span></div>
               </div>
             </div>
-            {chat.topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })} />)}
+            {chat.topics.map((t) => <TopicRow key={t.id} chat={chat} t={t} active={pane && active === t.id} onMenu={(tt, x, y) => setMenu({ t: tt, x, y })} />)}
           </div>
-          {chat.can_manage && <p className="hint center">Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
+          {chat.can_manage && !pane && <p className="hint center">Чтобы закрепить, изменить или удалить топик — нажмите на него правой кнопкой или удерживайте.</p>}
         </div>
       </div>
       {menu && (
@@ -259,7 +260,7 @@ function PinnedBar({ pins, onJump, onUnpin }: { pins: Message[]; onJump: (id: nu
   );
 }
 
-function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }) {
+function Conversation({ chat, topic, forum }: { chat: ChatDetail; topic: Topic | null; forum?: boolean }) {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const me = useStore((s) => s.me)!;
@@ -444,7 +445,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
   return (
     <>
       <div className="header">
-        <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>
+        {!forum && <button className="icon-btn" onClick={() => nav(isGroup ? `/chat/${chat.id}` : "/")}><Back /></button>}
         {topic ? topicIcon(topic, 40, chat.level) : chatAvatar(chat, 40)}
         {chat.kind === "assistant" ? (
           <div className="title editable" title="Переименовать и сменить аватарку" onClick={() => setLook(true)}>
@@ -556,6 +557,7 @@ export default function ChatView() {
   const topicId = Number(params.get("topic") || 0) || null;
   const detail = useStore((s) => s.details[chatId]);
   const [error, setError] = useState("");
+  const wide = useWide();
 
   useEffect(() => {
     setError("");
@@ -564,9 +566,18 @@ export default function ChatView() {
 
   if (error) return <div className="empty-main"><span>{error}</span></div>;
   if (!detail) return <Spinner />;
-  if (detail.kind === "group" && params.get("calendar")) return <Calendar chat={detail} />;
-  if (detail.kind === "group" && !topicId) return <TopicList chat={detail} />;
+  const calendar = detail.kind === "group" && !!params.get("calendar");
   const topic = topicId ? detail.topics.find((t) => t.id === topicId) || null : null;
-  if (detail.kind === "group" && !topic) return <div className="empty-main"><span>Нет такого топика</span></div>;
-  return <Conversation key={`${chatId}:${topicId}`} chat={detail} topic={topic} />;
+  const body = calendar ? <Calendar chat={detail} forum={wide} />
+    : detail.kind === "group" && !topic ? <div className="empty-main"><span>{topicId ? "Нет такого топика" : "Выберите топик"}</span></div>
+    : <Conversation key={`${chatId}:${topicId}`} chat={detail} topic={topic} forum={wide && detail.kind === "group"} />;
+  if (detail.kind !== "group") return body;
+  // телефон: список топиков, топик — на весь экран; десктоп: топики колонкой рядом с открытым топиком
+  if (!wide) return calendar || topicId ? body : <TopicList chat={detail} />;
+  return (
+    <div className="forum">
+      <aside className="topics-pane"><TopicList chat={detail} pane active={calendar ? 0 : topicId} /></aside>
+      <div className="forum-main">{body}</div>
+    </div>
+  );
 }
