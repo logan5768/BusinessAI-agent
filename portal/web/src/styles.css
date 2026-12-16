@@ -215,6 +215,11 @@ a { color: var(--accent); }
 .msg-row.out .bubble { background: var(--bubble-out); }
 /* блок подряд идущих сообщений: внутри блока углы со стороны аватара мягче, у последнего — хвостик */
 .msg-row.first { margin-top: 6px; }
+/* сообщение, отправленное через ИИ помощника: обводка и подпись — никого не обманываем */
+.bubble.via-kot { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent), var(--bubble-shadow); }
+.bubble .via { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; color: var(--accent); font-size: 12.5px; }
+.msg-row.out .bubble .via { color: var(--text-out2); }
+.msg-row.out .bubble.via-kot { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--text-out2) 60%, transparent), var(--bubble-shadow); }
 /* подсказка Кота под вопросом коллеги: маленькая, не мешает ответу */
 .hint-row { display: flex; margin: 3px 0 2px; }
 .hint-row.with-avatar { padding-left: 40px; }

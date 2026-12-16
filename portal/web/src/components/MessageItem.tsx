@@ -210,6 +210,9 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
   const jumbo = m.kind === "text" && !m.reply_to && !m.forward ? onlyEmoji(m.text) : 0;
   const mediaOnly = media.length > 0 && !m.text && !files.length && !voices.length && !m.reply_to && !m.forward;
   const deleted = m.kind === "deleted";
+  // сообщение, которое по просьбе отправителя подготовил и отправил ИИ помощник — не скрываем этого
+  const via = (m.extra as { via?: { name: string; level?: number } } | null)?.via;
+  const viaEmoji = via ? useStore.getState().company?.assistants?.[String(via.level || 1)]?.emoji : undefined;
 
   async function react(emoji: string) {
     try {
@@ -235,11 +238,16 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
             locked={(m.sender.assistant_level || 0) > 1} classic={!!m.sender.assistant} />}
         </div>
       )}
-      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""}`} {...press}>
+      <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""} ${via && !deleted ? "via-kot" : ""}`} {...press}>
         {showSender && !out && m.sender && !mediaOnly && (
           <div className="sender" style={{ color: m.sender.department && !m.sender.assistant ? tagColor(m.sender.department) : colorFor(m.sender.id) }}>
             {m.sender.name}
             {!m.sender.assistant && <UserTags department={m.sender.department} tags={m.sender.tags} small />}
+          </div>
+        )}
+        {via && !deleted && (
+          <div className="via" title="Текст подготовил ИИ помощник по просьбе отправителя, отправитель подтвердил">
+            <Emoji e={viaEmoji || "🐱"} size={14} /> через {via.name}
           </div>
         )}
         {m.forward && !deleted && <div className="fwd">Переслано от {m.forward.from}{m.forward.chat ? ` · ${m.forward.chat}` : ""}</div>}

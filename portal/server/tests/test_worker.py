@@ -305,6 +305,8 @@ async def test_dm_and_reminders_on_behalf(owner, make_client, kot):
     assert r.status_code == 200
     dm = next(c for c in (await b.get("/api/chats")).json() if c["kind"] == "dm")
     assert dm["last_message"]["text"] == "Привет, Анна!" and dm["title"] == "Иван Петров" and dm["unread"] == 1
+    msgs = (await b.get(f"/api/chats/{dm['id']}/messages")).json()["messages"]
+    assert msgs[-1]["extra"]["via"]["name"] == "Кот ИИ"   # видно, что текст подготовил помощник
     assert (await k1.get(f"/api/worker/messages", params={"chat_id": dm["id"]})).status_code == 404   # читать личку нельзя
 
     soon = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()

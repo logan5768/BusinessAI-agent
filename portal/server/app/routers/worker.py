@@ -447,7 +447,9 @@ async def send_dm(form: DmForm, w: Worker = Depends(worker), session: AsyncSessi
         raise HTTPException(422, "Нельзя написать самому себе")
     chat = await C.dm_chat(session, who, other)
     await session.commit()
-    msg = await C.send_message(session, who, chat, None, text=form.text)
+    # честно: у сообщения пометка «отправлено через помощника» — его текст подготовил ИИ
+    msg = await C.send_message(session, who, chat, None, text=form.text,
+                               extra={"via": {"name": w.user.full_name, "level": w.level}})
     return {"chat_id": chat.id, "id": msg.id}
 
 
