@@ -127,6 +127,17 @@ a { color: var(--accent); }
 .list { flex: 1; overflow-y: auto; min-height: 0; }
 /* десктоп, открыта группа: узкая полоса чатов, колонка топиков и топик — как в Telegram */
 .sidebar.rail { width: 76px; }
+.sidebar { transition: width .32s cubic-bezier(.2, .8, .2, 1); overflow: hidden; }
+.sidebar.expanding .header > *, .sidebar.expanding .list .row, .sidebar.expanding .list .section { animation: side-in .32s cubic-bezier(.2, .8, .2, 1) both; }
+.sidebar.expanding .list .row:nth-child(2) { animation-delay: 20ms; }
+.sidebar.expanding .list .row:nth-child(3) { animation-delay: 40ms; }
+.sidebar.expanding .list .row:nth-child(n+4) { animation-delay: 60ms; }
+.sidebar.expanding .fab { animation: fab-in .32s ease both; }
+.sidebar.collapsing .rail-item, .sidebar.collapsing .header > * { animation: rail-in .3s ease both; }
+@keyframes side-in { from { opacity: 0; transform: translateX(-14px); } }
+@keyframes rail-in { from { opacity: 0; transform: scale(.85); } }
+@keyframes fab-in { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } .sidebar.expanding *, .sidebar.collapsing *, .topics-pane { animation: none !important; } }
 .sidebar.rail .header { justify-content: center; padding: 0; }
 .rail .list { padding: 4px 0; scrollbar-width: none; }
 .rail-item { position: relative; display: grid; place-items: center; margin: 2px 8px; padding: 5px 0; border-radius: 12px; cursor: pointer; }
@@ -136,6 +147,7 @@ a { color: var(--accent); }
 .rail-item .badge { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; box-shadow: 0 0 0 2px var(--bg); }
 .forum { flex: 1; display: flex; min-height: 0; }
 .topics-pane { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--border); }
+.topics-pane { animation: side-in .32s cubic-bezier(.2, .8, .2, 1) both; }
 .topics-pane .page { background: var(--bg); }
 .topics-pane .page-inner { padding: 0; }
 .topics-pane .card-box { border-radius: 0; margin: 0; }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, qs } from "../api";
@@ -152,12 +152,22 @@ export default function Sidebar() {
   const activeId = Number(loc.pathname.match(/^\/chat\/(\d+)/)?.[1] || 0);
   const wide = useWide();
   const rail = wide && mode === "list" && chats.some((c) => c.id === activeId && c.kind === "group");
+  // плавный переход между полосой аватарок и полным списком
+  const [anim, setAnim] = useState("");
+  const wasRail = useRef(rail);
+  useEffect(() => {
+    if (wasRail.current === rail) return;
+    wasRail.current = rail;
+    setAnim(rail ? "collapsing" : "expanding");
+    const t = window.setTimeout(() => setAnim(""), 360);
+    return () => window.clearTimeout(t);
+  }, [rail]);
 
   if (mode === "directory") return <aside className="sidebar"><Directory onClose={() => setMode("list")} /></aside>;
 
   if (rail) {
     return (
-      <aside className="sidebar rail">
+      <aside className={`sidebar rail ${anim}`}>
         <div className="header">
           <button className="icon-btn" onClick={() => nav("/")} title="Все чаты и поиск"><Search /></button>
         </div>
@@ -177,7 +187,7 @@ export default function Sidebar() {
   const pinned = filtered.filter((c) => c.pinned);
   const rest = filtered.filter((c) => !c.pinned);
   return (
-    <aside className="sidebar" style={{ position: "relative" }}>
+    <aside className={`sidebar ${anim}`} style={{ position: "relative" }}>
       <div className="header">
         <CompanySwitcher />
         <button className="icon-btn" onClick={() => nav("/settings")} title="Настройки"><Settings /></button>
