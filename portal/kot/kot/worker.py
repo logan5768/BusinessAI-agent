@@ -11,6 +11,7 @@
 
 import asyncio
 import json
+import re
 import logging
 import uuid
 from contextlib import suppress
@@ -23,6 +24,17 @@ from .tools import Ctx
 log = logging.getLogger("kot")
 MAX_LEN = 7900
 HINT_LEN = 400
+HINT_SOFT = 220   # подсказка — для маленького окошка: первый абзац, целые предложения
+
+
+def short_hint(text: str) -> str:
+    first = text.strip().split("\n\n", 1)[0].strip()
+    out = ""
+    for part in re.split(r"(?<=[.!?…])\s+", first):
+        if out and len(out) + len(part) + 1 > HINT_SOFT:
+            break
+        out = f"{out} {part}".strip()
+    return out[:HINT_LEN]
 SKIP = "ПРОПУСК"
 ATTACH_TEXT = 15000
 
@@ -171,7 +183,7 @@ class Kot:
         prompt = (f"Вопрос от: {prompts.describe(t)}\n\nКоллега спросил в общем чате:\n{text}\n\n"
                   "Тебя не звали: на вопрос ответят коллеги. Подскажи, только если точный ответ есть в переписке, "
                   "документах или календаре — найди его инструментами. Ответ — 1–2 коротких предложения "
-                  f"(до {HINT_LEN // 2} символов), со ссылкой, где это сказано. Без приветствий и черновиков. "
+                  f"(до {HINT_SOFT} символов, одним абзацем), со ссылкой, кто и где это сказал (имя, топик; без номеров сообщений и ссылок). Без приветствий и черновиков. "
                   f"Если точного ответа нет, вопрос адресован конкретному человеку, личный или риторический — "
                   f"ответь одним словом: {SKIP}")
         ctx = self.ctx(t)
@@ -183,7 +195,7 @@ class Kot:
         if not out or SKIP in out.upper():
             return
         with suppress(PortalError):
-            await self.portal.hint(msg["id"], out[:HINT_LEN])
+            await self.portal.hint(msg["id"], short_hint(out))
 
     async def answer(self, t: dict, answer_id: int, prompt: str, task_id: int) -> None:
         chat_id, topic_id = self.place(t)

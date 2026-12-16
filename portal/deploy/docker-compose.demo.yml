@@ -1,9 +1,8 @@
 # Демо-портал: пример переписки сотрудников со всеми возможностями, вход без QR (выбор сотрудника).
 # Отдельная база, файлы и домики помощников — рабочий портал не затрагивается.
 #   docker compose -f docker-compose.demo.yml up -d --build                 → http://127.0.0.1:8100
-# С настоящими ИИ помощниками (те же движок и ключи, что в kot1.env / kot2.env, свои домики):
-#   docker compose -f docker-compose.demo.yml --profile kot up -d --build
-# Без них помощник в демо отвечает заготовкой.
+# С настоящими ИИ помощниками: те же движок и ключи, что в kot1.env / kot2.env, но свои токены
+# (DEMO_ASSISTANT_TOKEN_1/2 в .env) и свои домики. Если помощник не на связи — отвечает заготовкой.
 # Сохранить демо со всеми правками в файл (../config/demo/demo.tar.gz):
 #   docker compose -f docker-compose.demo.yml exec server python -m app.cli demo-save
 # Пустая база (после down -v) разворачивается из этого файла; файла нет — создаётся пример заново.
@@ -33,7 +32,6 @@ services:
       - "127.0.0.1:8100:8000"
 
   kot1:
-    profiles: ["kot"]
     build:
       context: ../kot
       args:
@@ -49,7 +47,6 @@ services:
       - server
 
   kot2:
-    profiles: ["kot"]
     build:
       context: ../kot
       args:
