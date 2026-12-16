@@ -147,7 +147,7 @@ async def get_messages(chat_id: int, topic_id: int | None = None, before_id: int
     chat = await C.membership(session, user, chat_id)
     topic = await C.get_topic(session, chat, topic_id)
     limit = max(1, min(limit, 100))
-    conds = [Message.chat_id == chat.id]
+    conds = [Message.chat_id == chat.id, Message.deleted_at.is_(None)]   # удалённые исчезают без следа
     if topic is not None:
         conds.append(Message.topic_id == topic.id)
         f = C.inbox_filter(user, topic)
@@ -215,11 +215,18 @@ async def edit_message(message_id: int, form: EditMessage, user: User = Depends(
     return (await C.messages_payload(session, [msg], user.id))[0]
 
 
+def can_delete_others(user: User, chat, msg: Message) -> bool:
+    """Чужие сообщения удаляют те, кто редактирует группу; сообщения Кота в своём чате с ним — тоже они."""
+    if chat.kind == "group":
+        return user.is_admin and (chat.level <= 1 or user.level >= 2)
+    return chat.kind == "assistant" and user.is_admin and msg.sender_id != user.id
+
+
 @router.delete("/messages/{message_id}")
 async def delete_message(message_id: int, user: User = Depends(current_user),
                          session: AsyncSession = Depends(get_session)) -> dict:
     msg, chat, topic = await own_message(session, user, message_id)
-    if msg.sender_id != user.id and not (user.is_admin and chat.kind == "group"):
+    if msg.sender_id != user.id and not can_delete_others(user, chat, msg):
         raise HTTPException(403, "Удалить можно только своё сообщение")
     msg.deleted_at = now()
     await session.commit()

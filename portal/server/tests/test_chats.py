@@ -76,7 +76,7 @@ async def test_topic_messages_and_unread(owner, make_client, events):
     assert (await b.delete(f"/api/messages/{msg['id']}")).status_code == 403
     assert (await a.delete(f"/api/messages/{msg['id']}")).status_code == 200
     data = (await b.get(f"/api/chats/{chat['id']}/messages", params={"topic_id": sklad})).json()
-    assert data["messages"][0]["kind"] == "deleted" and data["messages"][0]["text"] == ""
+    assert msg["id"] not in [m["id"] for m in data["messages"]] and data["messages"]   # удалённое исчезает без «Сообщение удалено»
 
     # без топика в группу не пишут
     assert (await a.post(f"/api/chats/{chat['id']}/messages", json={"text": "куда?"})).status_code == 404

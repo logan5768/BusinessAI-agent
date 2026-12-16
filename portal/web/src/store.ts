@@ -100,6 +100,7 @@ export const useStore = create<State>((set, get) => ({
       const list = s.messages[k];
       if (!list) return {};
       const i = list.findIndex((x) => x.id === m.id);
+      if (m.kind === "deleted") return { messages: { ...s.messages, [k]: list.filter((x) => x.id !== m.id) } };
       const next = i >= 0 ? list.map((x) => (x.id === m.id ? m : x)) : sortMessages([...list, m]);
       return { messages: { ...s.messages, [k]: next } };
     });

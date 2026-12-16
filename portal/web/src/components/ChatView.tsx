@@ -518,7 +518,7 @@ function Conversation({ chat, topic }: { chat: ChatDetail; topic: Topic | null }
           {menu.m.sender?.id === me.id && ["text", "media"].includes(menu.m.kind) && (
             <MenuItem icon={<Edit />} onClick={() => { setEditing(menu.m); setReplyTo(null); setMenu(null); }}>Изменить</MenuItem>
           )}
-          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (me.admin && isGroup)) && (
+          {menu.m.kind !== "deleted" && menu.m.kind !== "service" && (menu.m.sender?.id === me.id || (isGroup ? chat.can_manage : chat.kind === "assistant" && me.admin)) && (
             <MenuItem danger icon={<Trash />} onClick={async () => {
               const id = menu.m.id;
               setMenu(null);
