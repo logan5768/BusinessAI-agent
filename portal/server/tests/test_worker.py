@@ -278,3 +278,17 @@ async def test_hint_under_question(owner, make_client, kot):
     assert m["extra"]["hint"]["text"] == "6 листов ПЭТ 1,5 мм" and m["kind"] == "text"
     assert len(msgs) == 2   # подсказка — не отдельное сообщение
     assert (await main_group(b))["unread"] == 2
+
+
+async def test_hint_when_assistant_named(owner, make_client, kot):
+    (a, ma), _, _ = await people(owner, make_client)
+    k1 = kot(1)
+    await tasks(k1)
+    chat = await main_group(a)
+    sklad = await topic_id(a, chat["id"], "Склад")
+    post = lambda text: a.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": sklad, "text": text})  # noqa: E731
+    named = (await post("Кот, напомни про отчёты")).json()
+    await post("Который час, коллеги")
+    await post("Котировки выросли")
+    got = await tasks(k1)
+    assert [(t["kind"], t["message"]["id"], t["called"]) for t in got] == [("hint", named["id"], True)]

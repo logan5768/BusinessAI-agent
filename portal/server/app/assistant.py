@@ -65,12 +65,30 @@ def is_question(text: str) -> bool:
     return len(text) >= 8 and bool(QUESTION.search(text))
 
 
-def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
-    """Вопрос в обычном топике группы — помощник уровня группы может подсказать.
-    Не в топике-помощнике (там он отвечает полностью) и не в приёме документов (это личное)."""
-    if chat.kind != "group" or topic is None or topic.assistant or topic.inbox_tags:
+def _name_pattern(name: str) -> re.Pattern | None:
+    """Имя помощника из настроек компании («Кот ИИ»): полностью или первым словом — «Кот», «Коту», «@Кот»,
+    но не «который», «котировки»."""
+    words = (name or "").split()
+    if not words:
         return None
-    return chat.level if msg.kind == "text" and is_question(msg.text) else None
+    full = r"\s+".join(re.escape(w) for w in words)
+    first = re.escape(words[0])
+    return re.compile(rf"(?<![\w])@?(?:{full}|{first}(?:а|у|ом|е|ик|ика|ику)?)(?![\w])", re.IGNORECASE)
+
+
+def calls_kot(text: str) -> bool:
+    """В сообщении написали имя помощника."""
+    from .company import company
+    pats = [_name_pattern(a.name) for a in company.assistants.values()]
+    return any(p and p.search(text or "") for p in pats)
+
+
+def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
+    """Вопрос в обычном топике группы или сообщение, где позвали Кота, — помощник уровня группы
+    может подсказать. Не в топике-помощнике (там он отвечает полностью) и не в приёме документов (это личное)."""
+    if chat.kind != "group" or topic is None or topic.assistant or topic.inbox_tags or msg.kind != "text":
+        return None
+    return chat.level if is_question(msg.text) or calls_kot(msg.text) else None
 
 
 def file_level(chat: Chat, topic: Topic | None) -> int | None:
@@ -178,6 +196,8 @@ async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | Non
                "message": (await C.messages_payload(session, [msg]))[0]}
         if task.kind == "button":
             out["data"] = p.get("data", "")
+        if task.kind == "hint":
+            out["called"] = calls_kot(msg.text)   # Кота позвали — он отвечает, а не только подсказывает факты
         return out
     if task.kind == "file":
         att = await session.get(Attachment, p["attachment_id"])
