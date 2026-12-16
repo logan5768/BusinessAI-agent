@@ -77,7 +77,7 @@ def system(info: dict, ctx: Ctx) -> str:
     # ночные сводки: общее представление о том, что происходит в чатах
     digests = ctx.house.digests(days=3)
     if digests:
-        parts.append("Сводки по топикам за последние дни (подробности — read_digest и read_messages):\n" +
+        parts.append("Сводки по топикам за последние дни (подробности — read_digest и read_messages, старше недели — search_archive):\n" +
                      "\n".join(f"{d['day']} · {d['place']}: {d['text']}" for d in digests)[:3500])
     parts.append("Память отдела «" + (ctx.dept or "Без отдела") + "»:\n" +
                  ("\n".join(f"{i}. {m}" for i, m in enumerate(memory, 1)) if memory else "(пока пусто)"))

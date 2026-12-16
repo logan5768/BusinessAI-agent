@@ -20,7 +20,7 @@ from .extract import extract
 
 MEMORY_LIMIT = 6000
 PERSON_LIMIT = 1500    # заметок об одном сотруднике
-DIGEST_DAYS = 7        # сколько дней хранить сводки по топикам
+DIGEST_DAYS = 7        # пересказ за неделю — в контексте; старше — архив (не удаляется, ищется инструментом)
 SKILL_LIMIT = 8000
 BUILTIN_SKILLS = Path(__file__).parent / "skills"   # навыки, которые идут вместе с образом
 
@@ -150,12 +150,24 @@ class House:
                 text = old[0]["text"] + "\n" + text
             self.x("INSERT OR REPLACE INTO digests VALUES (?, ?, ?, ?)", (topic_id, day, place, text))
         self.x("INSERT OR REPLACE INTO digest_state VALUES (?, ?)", (topic_id, last_id))
-        self.x("DELETE FROM digests WHERE day < date('now', ?)", (f"-{DIGEST_DAYS} days",))
 
     def digests(self, topic_id: int | None = None, days: int = DIGEST_DAYS) -> list[sqlite3.Row]:
         where, args = ("AND topic_id = ?", (topic_id,)) if topic_id else ("", ())
         return self.q(f"SELECT * FROM digests WHERE day >= date('now', ?) {where} ORDER BY day DESC, place",
                       (f"-{days} days", *args))
+
+    def search_digests(self, query: str, limit: int = 12) -> list[dict]:
+        """Архив сводок за всё время: поиск по словам (как search_files), свежее выше при равном счёте."""
+        words = [w.casefold() for w in re.findall(r"\w+", query or "") if len(w) > 1]
+        if not words:
+            return []
+        out = []
+        for r in self.q("SELECT * FROM digests ORDER BY day DESC"):
+            hay = f"{r['place']} {r['text']}".casefold()
+            score = sum(hay.count(w[:-2] if len(w) > 5 else w) for w in words)
+            if score:
+                out.append({"day": r["day"], "place": r["place"], "text": r["text"], "score": score})
+        return sorted(out, key=lambda x: -x["score"])[:limit]   # сортировка устойчивая: при равном счёте свежее выше
 
     def get(self, key: str) -> str | None:
         rows = self.q("SELECT value FROM kv WHERE key = ?", (key,))

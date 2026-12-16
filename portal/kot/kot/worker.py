@@ -18,7 +18,7 @@ from contextlib import suppress
 from datetime import datetime
 
 from . import engines, prompts
-from .house import House
+from .house import DIGEST_DAYS, House
 from .portal import Portal, PortalError
 from .tools import Ctx
 
@@ -37,7 +37,9 @@ def short_hint(text: str, soft: int = HINT_SOFT) -> str:
         out = f"{out} {part}".strip()
     return out[:HINT_LEN]
 SKIP = "ПРОПУСК"
-DIGEST_HOUR = 3   # ночная сводка — после 3:00 по местному времени
+TAKE = "ВЗЯТЬ"    # «обращаются ко мне» — ответить полноценно, а не подсказкой
+DIGEST_HOUR = 3   # полная сводка — после 3:00 по местному времени
+DIGEST_EVERY = 10 # днём — пересказ топика обновляется, когда набралось столько новых сообщений
 ATTACH_TEXT = 15000
 
 
@@ -126,17 +128,20 @@ class Kot:
     # --- ночная сводка: общее представление о чатах ---------------------------------------------
 
     async def digest_loop(self) -> None:
-        """Раз в сутки (после DIGEST_HOUR по местному времени) — сводка по топикам своего уровня."""
+        """Пересказ топиков понемногу: каждый час — по топикам, где набралось DIGEST_EVERY новых сообщений;
+        раз в сутки (после DIGEST_HOUR) — по всем, где есть хоть что-то новое."""
         while True:
             now = datetime.now().astimezone()
-            if now.hour >= DIGEST_HOUR and self.house.get("digest_day") != now.date().isoformat():
-                try:
-                    await self.digest()
-                except Exception:  # noqa: BLE001 — сводка необязательна, попробуем через час
-                    log.exception("digest failed")
+            full = now.hour >= DIGEST_HOUR and self.house.get("digest_day") != now.date().isoformat()
+            try:
+                await self.digest(min_new=1 if full else DIGEST_EVERY)
+                if full:
+                    self.house.put("digest_day", now.date().isoformat())
+            except Exception:  # noqa: BLE001 — сводка необязательна, попробуем через час
+                log.exception("digest failed")
             await asyncio.sleep(3600)
 
-    async def digest(self) -> int:
+    async def digest(self, min_new: int = 1) -> int:
         """Пройти по новым сообщениям каждого топика и записать короткую выжимку в домик; заодно — запомнить
         устойчивое о людях. Возвращает, по скольким топикам записана сводка."""
         day = datetime.now().astimezone().date().isoformat()
@@ -148,12 +153,12 @@ class Kot:
                 last = self.house.digest_last(t["id"])
                 msgs = [m for m in await self.portal.messages(g["id"], t["id"], limit=150) if m["id"] > last]
                 msgs = [m for m in msgs if m.get("kind") != "service"]
-                if not msgs:
+                if len(msgs) < max(1, min_new):
                     continue
                 place = f"{g['title']} › {t['title']}"
                 chat = "\n".join(f"{str(m['created_at'])[:16].replace('T', ' ')} {m['sender']}: "
                                  f"{(m.get('text') or '(вложение)')[:500]}" for m in msgs)
-                prompt = (f"Ночная сводка по топику «{place}». Новые сообщения:\n{chat}\n\n"
+                prompt = (f"Сводка по топику «{place}». Новые сообщения:\n{chat}\n\n"
                           "Сделай короткую выжимку для себя (до 600 символов, обычным текстом, пунктами через «•»): "
                           "что решили, кто за что взялся, что осталось открытым (поручения, вопросы без ответа), "
                           "важные факты — даты, количества, номера заказов. Без пересказа болтовни и приветствий. "
@@ -168,7 +173,6 @@ class Kot:
                 text = "" if not out or SKIP in out.upper() else out[:1200]
                 self.house.save_digest(t["id"], day, place, text, max(m["id"] for m in msgs))
                 done += bool(text)
-        self.house.put("digest_day", day)
         log.info("digest: %s topics", done)
         return done
 
@@ -254,40 +258,64 @@ class Kot:
         if not text and not files:
             await self.portal.post(chat_id, "Опишите задачу текстом или пришлите документ.", topic_id, reply_to_id=msg["id"])
             return
-        prompt = f"Запрос от: {prompts.describe(t)}\n\nЗадача:\n{text or '(без текста, только вложения)'}{files}"
+        prompt = (f"{self.context_block(t)}Запрос от: {prompts.describe(t)}\n\n"
+                  f"Задача:\n{text or '(без текста, только вложения)'}{files}")
         # в личке с помощником цитата не нужна — и так ясно, на что ответ; в группе — нужна
         answer_id = await self.portal.post(chat_id, f"⏳ {self.info.get('name', 'Помощник')} думает…", topic_id,
                                            reply_to_id=None if t["chat"]["kind"] == "assistant" else msg["id"])
         await self.answer(t, answer_id, prompt, msg["id"])
 
+    def context_block(self, t: dict) -> str:
+        """Контекст разговора в три слоя (как у агентов с памятью): пересказ топика за неделю (сводки),
+        дословный хвост последних сообщений с подсказками помощника; архив старше недели — инструментом."""
+        parts = []
+        topic = t.get("topic") or {}
+        if topic.get("id"):
+            rows = self.house.digests(topic["id"], DIGEST_DAYS)
+            if rows:
+                week = "\n".join(f"{r['day']}: {r['text']}" for r in rows)[:2500]
+                parts.append(f"Пересказ этого топика за неделю (твои сводки, свежее сверху):\n{week}")
+        me = self.info.get("name", "Помощник")
+        lines = []
+        for r in t.get("recent") or []:
+            try:
+                at = datetime.fromisoformat(str(r.get("at"))).astimezone().strftime("%d.%m %H:%M")
+            except ValueError:
+                at = ""
+            lines.append(f"[{at}] {me if r.get('kot') else r.get('who') or '—'}: {r.get('text') or ''}")
+            if r.get("hint"):
+                lines.append(f"[{at}] {me} (подсказка под этим сообщением): {r['hint']}")
+            if r.get("offer"):
+                lines.append(f"[{at}] {me} (предложил автору): {r['offer']}")
+        if lines:
+            parts.append("Недавний разговор здесь (старые сверху):\n" + "\n".join(lines))
+        return "\n\n".join(parts) + "\n\n" if parts else ""
+
     async def on_hint(self, t: dict) -> None:
-        """Тихая подсказка: без «печатает…» и без сообщения в чате — окошко под вопросом."""
+        """Сообщение в общем топике: помощник по смыслу решает — к нему обращаются (по имени или продолжая
+        недавний разговор с ним) и тогда отвечает полноценно; подсказать коллегам тихим окошком; предложить
+        автору напоминание; или промолчать."""
         msg = t["message"]
         text = (msg.get("text") or "").strip()
         if not text:
             return
-        if t.get("called"):
-            # к Коту обратились по имени — отвечает коротко по существу, окошком под сообщением
-            prompt = (f"Сообщение от: {prompts.describe(t)}\n\nВ общем чате тебя позвали по имени:\n{text}\n\n"
-                      "Ответь на обращение коротко: 1–3 предложения одним абзацем (до 300 символов). Факты из "
-                      "переписки, документов и календаря — проверяй инструментами и говори, кто и где это сказал "
-                      "(имя, топик; без номеров сообщений и ссылок). Без приветствий и черновиков. Если задача большая — "
-                      "дай суть и предложи продолжить в личном чате с тобой. Если тебя на самом деле не звали "
-                      f"(речь о животном или о ком-то другом) — ответь одним словом: {SKIP}")
-        else:
-            prompt = (f"Вопрос от: {prompts.describe(t)}\n\nКоллега спросил в общем чате:\n{text}\n\n"
-                      "Тебя не звали: на вопрос ответят коллеги. Подскажи, только если точный ответ есть в переписке, "
-                      "документах или календаре — найди его инструментами. Ответ — 1–2 коротких предложения "
-                      f"(до {HINT_SOFT} символов, одним абзацем), со ссылкой, кто и где это сказал (имя, топик; без номеров сообщений и ссылок). Без приветствий и черновиков. "
-                      f"Если точного ответа нет, вопрос адресован конкретному человеку, личный или риторический — "
-                      f"ответь одним словом: {SKIP}")
-        # поручение коллеге «на потом» — по смыслу решает сам: предложить автору напоминание или промолчать
-        prompt += ("\n\nЕсли это не вопрос, а поручение или просьба к конкретным коллегам на потом (когда кто-то "
-                   "появится, придёт, освободится, к сроку) — найди этих людей (list_employees; «Ира» — Ирина, "
-                   "фамилия — тоже имя) и предложи автору напоминание через offer_reminder: кому, что сделать "
-                   "(коротко, по сути, без приветствий), «или» — any_of, «когда появится» — at=online. "
-                   f"Предложение видит только автор. После этого ответь {SKIP}. Если людей не понять однозначно "
-                   f"или поручение не на потом (уже сделано, общий призыв всем) — просто {SKIP}.")
+        name_note = " В сообщении есть твоё имя — проверь, к тебе ли это (а не о животном или о ком-то другом)." \
+            if t.get("called") else ""
+        prompt = (f"{self.context_block(t)}Новое сообщение в общем чате от: {prompts.describe(t)}\n\n{text}\n\n"
+                  f"Реши по смыслу, что это, и сделай одно из четырёх.{name_note}\n"
+                  f"1) Обращаются к тебе: позвали по имени с вопросом или задачей, ИЛИ сообщение продолжает твой "
+                  "недавний ответ этому человеку либо уточняет его просьбу к тебе (смотри «Недавний разговор» — имя "
+                  f"повторять не обязательно). Тогда ответь одним словом {TAKE} — работу сделаешь следующим шагом, "
+                  "полным сообщением в этом топике.\n"
+                  "2) Вопрос коллегам, тебя не звали, но точный ответ есть в переписке, документах или календаре — "
+                  f"найди его инструментами и ответь подсказкой: 1–2 коротких предложения (до {HINT_SOFT} символов, "
+                  "одним абзацем), со ссылкой, кто и где это сказал (имя, топик; без номеров сообщений и ссылок), без "
+                  "приветствий.\n"
+                  "3) Поручение или просьба к конкретным коллегам на потом (когда кто-то появится, придёт, освободится, "
+                  "к сроку) — найди этих людей (list_employees; «Ира» — Ирина, фамилия — тоже имя) и предложи автору "
+                  "напоминание через offer_reminder: кому, что сделать (коротко, по сути), «или» — any_of, «когда "
+                  f"появится» — at=online. Предложение видит только автор. После этого ответь {SKIP}.\n"
+                  f"4) Иначе (болтовня, вопрос конкретному человеку, точного ответа нет, людей не понять) — {SKIP}.")
         ctx = self.ctx(t)
         try:
             out = (await engines.ask(prompt, prompts.system(self.info, ctx), ctx) or "").strip()
@@ -295,10 +323,26 @@ class Kot:
             log.warning("hint failed: %s", e)
             return
         log.info("hint for message %s: %s", msg["id"], out[:120].replace(chr(10), " ") or "(empty)")
+        if out.upper().startswith(TAKE):
+            await self.take_over(t)
+            return
         if not out or SKIP in out.upper():
             return
         with suppress(PortalError):
-            await self.portal.hint(msg["id"], short_hint(out, 320 if t.get("called") else HINT_SOFT))
+            await self.portal.hint(msg["id"], short_hint(out, HINT_SOFT))
+
+    async def take_over(self, t: dict) -> None:
+        """К помощнику обратились в общем топике — полноценный ответ сообщением в топике (с инструментами,
+        строками о сделанном и «Отменить»), как в его собственном топике."""
+        msg = t["message"]
+        chat_id, topic_id = self.place(t)
+        text = (msg.get("text") or "").strip()
+        prompt = (f"{self.context_block(t)}Запрос от: {prompts.describe(t)}\n\nЗадача (к тебе обратились в общем топике; "
+                  "если это продолжение недавнего разговора — доделай начатое с учётом уточнения):\n"
+                  f"{text}\n\nОтвечаешь сообщением в общем топике — его видят все участники.")
+        answer_id = await self.portal.post(chat_id, f"⏳ {self.info.get('name', 'Помощник')} думает…", topic_id,
+                                           reply_to_id=msg["id"])
+        await self.answer(t, answer_id, prompt, msg["id"])
 
     async def on_watch(self, t: dict) -> None:
         """Новое сообщение в разговоре, где есть открытые напоминания: по смыслу решить — снять, поменять
@@ -312,7 +356,7 @@ class Kot:
                         f"{' (или другому — кто первый появится)' if r.get('group') else ''}, "
                         f"{'когда появится' if r.get('on_online') else r.get('due_at')}; поставил "
                         f"{r.get('author') or r.get('user')}: «{r['text']}»" for r in rows)
-        prompt = (f"Новое сообщение от: {prompts.describe(t)}\n\n{text}\n\n"
+        prompt = (f"{self.context_block(t)}Новое сообщение от: {prompts.describe(t)}\n\n{text}\n\n"
                   f"В этом разговоре ждут открытые напоминания:\n{lst}\n\n"
                   "Реши по смыслу: это сообщение отменяет какое-то напоминание (уже сделали, не нужно, передумали, "
                   "сделает другой) — сними его через cancel_linked_reminder с короткой причиной словами сообщения; "

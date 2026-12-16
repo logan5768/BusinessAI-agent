@@ -229,7 +229,15 @@ async def read_digest(ctx: Ctx, a: dict) -> str:
         topic_id = t["id"] if t else None
     rows = ctx.house.digests(topic_id, days)
     if not rows:
-        return "Сводок пока нет (их составляю ночью)."
+        return "Сводок пока нет (составляю их по ходу дня и ночью)."
+    return "\n\n".join(f"{r['day']} · {r['place']}:\n{r['text']}" for r in rows)
+
+
+async def search_archive(ctx: Ctx, a: dict) -> str:
+    """Архив сводок за всё время — что обсуждали и решали раньше недели назад."""
+    rows = ctx.house.search_digests(str(a.get("query") or ""))
+    if not rows:
+        return "В архиве сводок ничего не нашлось. Попробуй другие слова или search_messages."
     return "\n\n".join(f"{r['day']} · {r['place']}:\n{r['text']}" for r in rows)
 
 
@@ -510,6 +518,8 @@ BASE: dict[str, Tool] = {
     "read_digest": (read_digest, "Сводки по топикам за последние дни (что решили, кто за что взялся, что открыто). "
                     "Смотри сначала сюда, потом — в переписку за подробностями.",
                     obj([], group=GROUP, topic=TOPIC, days={"type": "integer"})),
+    "search_archive": (search_archive, "Архив сводок по топикам за всё время (старше недели — только здесь): что "
+                       "обсуждали, решали, кто за что брался. Поиск по словам.", obj(["query"], query=S)),
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
     "list_events": (list_events, "Календарь групп: события (собрания, сроки, праздники) с датой, временем и для кого.",
                     obj([], days={"type": "integer", "description": "на сколько дней вперёд, по умолчанию 60"})),

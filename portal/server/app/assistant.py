@@ -106,6 +106,22 @@ def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
     return chat.level if len(t) >= 12 or calls_kot(t) else None
 
 
+async def kot_nearby(session: AsyncSession, chat: Chat, topic: Topic, msg: Message) -> bool:
+    """Помощник только что участвовал в разговоре (ответ или подсказка среди последних сообщений топика) —
+    тогда даже короткое «да, документом» может быть уточнением для него: пусть решит сам."""
+    rows = (await session.scalars(select(Message).where(
+        Message.chat_id == chat.id, Message.topic_id == topic.id, Message.id < msg.id, Message.deleted_at.is_(None),
+        Message.created_at >= now() - timedelta(hours=2)).order_by(Message.id.desc()).limit(6))).all()
+    for m in rows:
+        if (m.extra or {}).get("hint"):
+            return True
+        if m.sender_id:
+            u = await session.get(User, m.sender_id)
+            if u is not None and u.assistant_level is not None:
+                return True
+    return False
+
+
 async def watched(session: AsyncSession, chat: Chat, topic: Topic | None, msg: Message) -> list:
     """Открытые напоминания, выросшие из разговора в этом топике (кроме самого исходного сообщения):
     новое сообщение здесь помощник прочитает и сам решит, не снять ли их или не поменять."""
@@ -144,6 +160,9 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
     if level is not None and await C.assistant_user(session, level) is not None:
         await enqueue(session, level, "task", {"message_id": msg.id})
     hlevel = hint_level(chat, topic, msg)
+    if (hlevel is None and chat.kind == "group" and topic is not None and not topic.assistant and not topic.inbox_tags
+            and msg.kind == "text" and (msg.text or "").strip() and await kot_nearby(session, chat, topic, msg)):
+        hlevel = chat.level   # короткое уточнение сразу после ответа помощника
     if hlevel is not None and await C.assistant_user(session, hlevel) is not None:
         await enqueue(session, hlevel, "hint", {"message_id": msg.id})
     if chat.kind == "group" and await watched(session, chat, topic, msg)             and await C.assistant_user(session, chat.level) is not None:
@@ -208,6 +227,41 @@ def place(chat: Chat, topic: Topic | None) -> dict:
                       "assistant": topic.assistant} if topic else None}
 
 
+RECENT_COUNT = 15             # сколько последних сообщений разговора видит помощник
+RECENT_AGE = timedelta(days=2)
+RECENT_CHARS = 4000
+RECENT_TEXT = 500
+
+
+async def recent(session: AsyncSession, msg: Message, chat: Chat, topic: Topic | None) -> list[dict]:
+    """Дословный хвост разговора до сообщения: тот же топик (или личный чат с помощником), не старше двух суток,
+    старые сверху. Подсказки и предложения помощника под сообщениями — отдельными репликами (hint/offer).
+    Доступ — тот же, что у самого сообщения: помощник получает задачу только там, где ему можно читать."""
+    q = select(Message).where(Message.chat_id == chat.id, Message.id < msg.id, Message.deleted_at.is_(None),
+                              Message.kind != "service", Message.created_at >= now() - RECENT_AGE)
+    q = q.where(Message.topic_id == topic.id) if topic is not None else q.where(Message.topic_id.is_(None))
+    rows = (await session.scalars(q.order_by(Message.id.desc()).limit(RECENT_COUNT))).all()
+    names: dict[int, User | None] = {}
+    out, total = [], 0
+    for m in rows:   # от новых к старым — чтобы при лимите знаков оставить свежее
+        if m.sender_id not in names:
+            names[m.sender_id] = await session.get(User, m.sender_id) if m.sender_id else None
+        u = names[m.sender_id]
+        extra = m.extra or {}
+        item = {"id": m.id, "who": u.full_name if u else "", "kot": bool(u and u.assistant_level is not None),
+                "at": m.created_at.isoformat() if m.created_at else "", "reply_to": m.reply_to_id,
+                "text": (m.text or ("(вложение)" if m.kind == "media" else ""))[:RECENT_TEXT]}
+        if isinstance(extra.get("hint"), dict) and extra["hint"].get("text"):
+            item["hint"] = str(extra["hint"]["text"])[:RECENT_TEXT]
+        if isinstance(extra.get("offer"), dict) and extra["offer"].get("question"):
+            item["offer"] = str(extra["offer"]["question"])[:200]
+        total += len(item["text"]) + len(item.get("hint", "")) + 60
+        if out and total > RECENT_CHARS:
+            break
+        out.append(item)
+    return out[::-1]
+
+
 async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | None:
     """Полные данные задачи. None — задача устарела (сообщение удалено)."""
     p = task.payload
@@ -222,6 +276,8 @@ async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | Non
             return None
         out = {"id": task.id, "kind": task.kind, **place(chat, topic), "requester": person(who),
                "message": (await C.messages_payload(session, [msg]))[0]}
+        if task.kind in ("task", "hint", "watch"):
+            out["recent"] = await recent(session, msg, chat, topic)
         if task.kind == "button":
             out["data"] = p.get("data", "")
         if task.kind == "hint":

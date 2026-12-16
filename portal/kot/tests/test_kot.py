@@ -269,7 +269,7 @@ async def test_kot_offers_and_watches_conversation(people, make_kot):
     kot = make_kot(1)
 
     async def plan(prompt, ctx):
-        if "поручение или просьба к конкретным коллегам" in prompt:
+        if "Поручение или просьба к конкретным коллегам" in prompt and "ждут открытые напоминания" not in prompt:
             out, err = await call(ctx, "offer_reminder", {"to": ["Ольга Владелец"], "text": "Найти сетку и почистить"})
             assert not err, out
             return "ПРОПУСК"
@@ -343,3 +343,28 @@ async def test_service_word_never_shown(people, make_kot):
     msgs = await last_messages(emp, chat)
     assert [m["id"] for m in msgs][-1] == task["id"]
     assert all("ПРОПУСК" not in (m["text"] or "") for m in msgs)
+
+
+async def test_follow_up_continues_conversation(people, make_kot):
+    """«Кот, сделай список» → подсказка; «документом» без имени — Кот видит хвост разговора со своей
+    подсказкой, понимает, что уточняют для него, и отвечает полноценно в топике."""
+    (_, _), (emp, me) = people
+    kot = make_kot(1)
+    chat = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    detail = (await emp.get(f"/api/chats/{chat['id']}")).json()
+    topic = next(t["id"] for t in detail["topics"] if t["title"] == "Склад")
+    answers = iter(["Список: 1. Анна 2. Иван", "ВЗЯТЬ", "Готово: список документом."])
+    script = Script(lambda p, ctx: _const(next(answers)))
+    engines.override = script
+    await emp.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": topic, "text": "кот сделай список сотрудников"})
+    await drain(kot)
+    q2 = (await emp.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": topic, "text": "документом"})).json()
+    await drain(kot)
+    prompt = script.calls[1][0]
+    assert "кот сделай список сотрудников" in prompt and "(подсказка под этим сообщением): Список: 1. Анна" in prompt
+    assert "документом" in prompt and "Недавний разговор" in prompt
+    full = script.calls[2][0]
+    assert "Недавний разговор" in full and "документом" in full
+    msgs = await last_messages(emp, chat["id"], topic)
+    reply = [m for m in msgs if m["sender"]["assistant"] and (m.get("reply_to") or {}).get("id") == q2["id"]]
+    assert reply and reply[0]["text"].startswith("Готово: список документом.")
