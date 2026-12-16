@@ -15,6 +15,7 @@ import re
 import logging
 import uuid
 from contextlib import suppress
+from datetime import datetime
 
 from . import engines, prompts
 from .house import House
@@ -36,6 +37,7 @@ def short_hint(text: str, soft: int = HINT_SOFT) -> str:
         out = f"{out} {part}".strip()
     return out[:HINT_LEN]
 SKIP = "ПРОПУСК"
+DIGEST_HOUR = 3   # ночная сводка — после 3:00 по местному времени
 ATTACH_TEXT = 15000
 
 
@@ -109,6 +111,7 @@ class Kot:
                 await asyncio.sleep(backoff)
                 backoff = min(30, backoff * 2)
         backoff = 1
+        asyncio.create_task(self.digest_loop())
         while True:
             try:
                 batch = await self.portal.tasks(timeout=25)
@@ -120,6 +123,55 @@ class Kot:
                 continue
             for t in batch:
                 asyncio.create_task(self.process(t))
+
+    # --- ночная сводка: общее представление о чатах ---------------------------------------------
+
+    async def digest_loop(self) -> None:
+        """Раз в сутки (после DIGEST_HOUR по местному времени) — сводка по топикам своего уровня."""
+        while True:
+            now = datetime.now().astimezone()
+            if now.hour >= DIGEST_HOUR and self.house.get("digest_day") != now.date().isoformat():
+                try:
+                    await self.digest()
+                except Exception:  # noqa: BLE001 — сводка необязательна, попробуем через час
+                    log.exception("digest failed")
+            await asyncio.sleep(3600)
+
+    async def digest(self) -> int:
+        """Пройти по новым сообщениям каждого топика и записать короткую выжимку в домик; заодно — запомнить
+        устойчивое о людях. Возвращает, по скольким топикам записана сводка."""
+        day = datetime.now().astimezone().date().isoformat()
+        done = 0
+        for g in await self.portal.topics():
+            for t in g["topics"]:
+                if t.get("inbox_tags") or t.get("assistant"):   # приём документов — личное; свой топик — не нужно
+                    continue
+                last = self.house.digest_last(t["id"])
+                msgs = [m for m in await self.portal.messages(g["id"], t["id"], limit=150) if m["id"] > last]
+                msgs = [m for m in msgs if m.get("kind") != "service"]
+                if not msgs:
+                    continue
+                place = f"{g['title']} › {t['title']}"
+                chat = "\n".join(f"{str(m['created_at'])[:16].replace('T', ' ')} {m['sender']}: "
+                                 f"{(m.get('text') or '(вложение)')[:500]}" for m in msgs)
+                prompt = (f"Ночная сводка по топику «{place}». Новые сообщения:\n{chat}\n\n"
+                          "Сделай короткую выжимку для себя (до 600 символов, обычным текстом, пунктами через «•»): "
+                          "что решили, кто за что взялся, что осталось открытым (поручения, вопросы без ответа), "
+                          "важные факты — даты, количества, номера заказов. Без пересказа болтовни и приветствий. "
+                          "Если узнал устойчивое о сотрудниках (как их называют, кто чем занимается) — сохрани через "
+                          f"remember_person. Если ничего существенного — ответь {SKIP}.")
+                ctx = Ctx(level=self.info.get("level", 1), request=uuid.uuid4().hex,
+                          requester={"id": 0, "name": "ночная сводка", "level": self.info.get("level", 1), "role": "member"},
+                          chat={"id": g["id"], "kind": "group", "title": g["title"], "level": g["level"]},
+                          topic={"id": t["id"], "title": t["title"]}, portal=self.portal, house=self.house,
+                          connectors=self.connectors)
+                out = (await engines.ask(prompt, prompts.system(self.info, ctx), ctx) or "").strip()
+                text = "" if not out or SKIP in out.upper() else out[:1200]
+                self.house.save_digest(t["id"], day, place, text, max(m["id"] for m in msgs))
+                done += bool(text)
+        self.house.put("digest_day", day)
+        log.info("digest: %s topics", done)
+        return done
 
     async def process(self, t: dict) -> None:
         async with self.sem:

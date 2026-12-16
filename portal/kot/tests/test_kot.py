@@ -296,3 +296,35 @@ async def test_kot_offers_and_watches_conversation(people, make_kot):
     await drain(kot)
     note = (await last_messages(emp, chat))[-1]
     assert note["text"].startswith("✅ Вернул напоминание") and note["buttons"] is None
+
+
+async def test_nightly_digest_and_people_memory(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+    await kot.start()
+    g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    topic = next(t["id"] for t in (await emp.get(f"/api/chats/{g['id']}")).json()["topics"] if t["title"] == "Склад")
+    await emp.post(f"/api/chats/{g['id']}/messages", json={"topic_id": topic, "text": "Сетку для шелкографии беру я, почищу к пятнице"})
+
+    async def plan(prompt, ctx):
+        if "Склад" in prompt and "сетку" in prompt.lower():
+            out, err = await call(ctx, "remember_person", {"person": "Иван Петров", "note": "занимается сетками для шелкографии, зовут Ваня"})
+            assert not err, out
+            return "• Иван Петров взялся почистить сетку для шелкографии к пятнице"
+        return "ПРОПУСК"
+    engines.override = Script(plan)
+    assert await kot.digest() == 1
+    assert await kot.digest() == 0   # новых сообщений нет — модель не спрашиваем
+    rows = kot.house.digests()
+    assert len(rows) == 1 and "Иван Петров взялся" in rows[0]["text"] and rows[0]["place"].endswith("Склад")
+
+    # сводка и заметки о людях — в подсказке модели; «Ваня» находится по памяти
+    from kot import prompts
+    from kot.tools import Ctx, _who
+    ctx = kot.ctx({"requester": me | {"name": "Иван Петров"}, "chat": {"id": g["id"], "kind": "group"}, "topic": None})
+    system = prompts.system(kot.info, ctx)
+    assert "Иван Петров взялся почистить сетку" in system and "зовут Ваня" in system
+    staff = await kot.portal.employees()
+    assert _who(staff, "Ваня", house=kot.house)["id"] == me["id"]
+    out, err = await call(ctx, "read_digest", {})
+    assert not err and "почистить сетку" in out

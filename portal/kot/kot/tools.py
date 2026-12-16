@@ -13,7 +13,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .house import MEMORY_LIMIT, SKILL_LIMIT, House
+from .house import DIGEST_DAYS, MEMORY_LIMIT, PERSON_LIMIT, SKILL_LIMIT, House
 from .portal import Portal, PortalError
 
 
@@ -189,6 +189,50 @@ async def forget(ctx: Ctx, a: dict) -> str:
     return f"Удалил: {removed}"
 
 
+async def remember_person(ctx: Ctx, a: dict) -> str:
+    """Заметка о сотруднике: как его называют, чем занимается, когда бывает — помогает понимать поручения."""
+    note = " ".join(str(a.get("note") or "").split())[:300]
+    if not note:
+        raise ToolError("Пустая заметка.")
+    e = _who(await ctx.portal.employees(), str(a.get("person") or ""), house=ctx.house)
+    notes = [n for n in ctx.house.person(e["id"]) if norm(n) != norm(note)]
+    if sum(map(len, notes)) + len(note) > PERSON_LIMIT:
+        raise ToolError(f"О {e['name']} уже много заметок — удали устаревшие через forget_person_note.")
+    ctx.house.set_person(e["id"], e["name"], notes + [note])
+    return f"Запомнил о {e['name']}: {note}"
+
+
+async def recall_person(ctx: Ctx, a: dict) -> str:
+    e = _who(await ctx.portal.employees(), str(a.get("person") or ""), house=ctx.house)
+    notes = ctx.house.person(e["id"])
+    head = f"{e['name']} (id {e['id']}, отдел «{e.get('department') or 'без отдела'}»)"
+    return head + (":\n" + "\n".join(f"{i}. {n}" for i, n in enumerate(notes, 1)) if notes else ": заметок нет.")
+
+
+async def forget_person_note(ctx: Ctx, a: dict) -> str:
+    e = _who(await ctx.portal.employees(), str(a.get("person") or ""), house=ctx.house)
+    notes = ctx.house.person(e["id"])
+    n = int(a.get("number") or 0)
+    if not 1 <= n <= len(notes):
+        raise ToolError("Нет заметки с таким номером — посмотри recall_person.")
+    removed = notes.pop(n - 1)
+    ctx.house.set_person(e["id"], e["name"], notes)
+    return f"Удалил о {e['name']}: {removed}"
+
+
+async def read_digest(ctx: Ctx, a: dict) -> str:
+    """Ночные сводки по топикам: что решили, кто за что взялся, что открыто."""
+    days = max(1, min(int(a.get("days") or DIGEST_DAYS), DIGEST_DAYS))
+    topic_id = None
+    if a.get("group"):
+        _, t = await resolve(ctx, a.get("group"), a.get("topic"), need_topic=bool(a.get("topic")))
+        topic_id = t["id"] if t else None
+    rows = ctx.house.digests(topic_id, days)
+    if not rows:
+        return "Сводок пока нет (их составляю ночью)."
+    return "\n\n".join(f"{r['day']} · {r['place']}:\n{r['text']}" for r in rows)
+
+
 async def read_skill(ctx: Ctx, a: dict) -> str:
     p = ctx.house.skill_path(a.get("name", ""))
     if not p.exists():
@@ -290,12 +334,15 @@ async def set_reminder(ctx: Ctx, a: dict) -> str:
     return f"Напоминание №{r['id']} поставлено на {due:%d.%m.%Y %H:%M}. Под ответом будет кнопка «Отменить»."
 
 
-def _who(people: list[dict], key: str, exclude: int | None = None) -> dict:
-    """Сотрудник по тому, как его назвали: «Ира», «Бечина», «Ирина Иванова», номер."""
+def _who(people: list[dict], key: str, exclude: int | None = None, house=None) -> dict:
+    """Сотрудник по тому, как его назвали: «Ира», «Бечина», «Ирина Иванова», номер — и по памяти о людях
+    («Бечина — так зовут Ирину Бечину»)."""
     k = norm(key)
     pool = [e for e in people if e["id"] != exclude]
     found = [e for e in pool if str(e["id"]) == k or norm(e["name"]) == k] or \
             [e for e in pool if k and all(w in norm(e["name"]) for w in k.split())]
+    if not found and house is not None and k:
+        found = [e for e in pool if any(k in norm(n) for n in house.person(e["id"]))]
     if len(found) != 1:
         some = ", ".join(e["name"] for e in found[:8]) if found else "никого не нашёл"
         raise ToolError(f"Не понял, кто такой «{key}» ({some}). Посмотри list_employees и передай номер (id).")
@@ -307,7 +354,7 @@ async def offer_reminder(ctx: Ctx, a: dict) -> str:
     if not ctx.message_id or (ctx.chat or {}).get("kind") != "group":
         raise ToolError("Предлагать напоминание можно только по сообщению в группе.")
     people = await ctx.portal.employees()
-    targets = [_who(people, str(x), exclude=ctx.requester["id"]) for x in (a.get("to") or [])][:5]
+    targets = [_who(people, str(x), exclude=ctx.requester["id"], house=ctx.house) for x in (a.get("to") or [])][:5]
     if not targets:
         raise ToolError("Кому напомнить? Передай одного или нескольких сотрудников в to.")
     text = " ".join(str(a.get("text") or "").split())
@@ -453,6 +500,15 @@ BASE: dict[str, Tool] = {
     "remember": (remember, "Сохранить полезный факт в память отдела сотрудника (не личное, не пароли).",
                  obj(["note"], note=S)),
     "forget": (forget, "Удалить заметку из памяти отдела по номеру.", obj(["number"], number={"type": "integer"})),
+    "remember_person": (remember_person, "Запомнить устойчивый факт о сотруднике: как его называют («Бечина», «Ира»), "
+                        "роль, чем занимается, когда бывает. Не личное и не оценки.",
+                        obj(["person", "note"], person={"type": "string", "description": "имя или id"}, note=S)),
+    "recall_person": (recall_person, "Что ты знаешь о сотруднике (заметки).", obj(["person"], person=S)),
+    "forget_person_note": (forget_person_note, "Удалить устаревшую заметку о сотруднике по номеру из recall_person.",
+                           obj(["person", "number"], person=S, number={"type": "integer"})),
+    "read_digest": (read_digest, "Сводки по топикам за последние дни (что решили, кто за что взялся, что открыто). "
+                    "Смотри сначала сюда, потом — в переписку за подробностями.",
+                    obj([], group=GROUP, topic=TOPIC, days={"type": "integer"})),
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
     "list_events": (list_events, "Календарь групп: события (собрания, сроки, праздники) с датой, временем и для кого.",
                     obj([], days={"type": "integer", "description": "на сколько дней вперёд, по умолчанию 60"})),

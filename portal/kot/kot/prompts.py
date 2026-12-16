@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from .tools import Ctx
@@ -55,6 +56,20 @@ def system(info: dict, ctx: Ctx) -> str:
                  "одно короткое слово-итог («Готово.») или вообще одна фраза о том, что важно знать. Не хватает одной "
                  "детали — возьми разумное значение. Отказывай, только если инструмента нет или нет прав, и тогда "
                  "предложи, что можешь сделать сам.")
+    # память о людях: кто есть кто, как называют — чтобы понимать «Ира», «Бечина», «бригадир»
+    people = ctx.house.people()
+    if people:
+        lines = [f"• {p['name']} (id {p['user_id']}): " + "; ".join(json.loads(p["notes"])) for p in people]
+        parts.append("Что ты знаешь о сотрудниках (заметки — твои; новое устойчивое — remember_person, "
+                     "устаревшее — forget_person_note):\n" + "\n".join(lines)[:3000])
+    else:
+        parts.append("Заметок о сотрудниках пока нет. Узнаёшь устойчивое (как человека называют, чем занимается, "
+                     "когда бывает) — сохраняй через remember_person.")
+    # ночные сводки: общее представление о том, что происходит в чатах
+    digests = ctx.house.digests(days=3)
+    if digests:
+        parts.append("Сводки по топикам за последние дни (подробности — read_digest и read_messages):\n" +
+                     "\n".join(f"{d['day']} · {d['place']}: {d['text']}" for d in digests)[:3500])
     parts.append("Память отдела «" + (ctx.dept or "Без отдела") + "»:\n" +
                  ("\n".join(f"{i}. {m}" for i, m in enumerate(memory, 1)) if memory else "(пока пусто)"))
     parts.append("Навыки:\n" + ("\n".join(f"• {n} — {d}" for n, d in skills) if skills else "(пока нет)"))

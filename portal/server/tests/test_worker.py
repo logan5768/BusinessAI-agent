@@ -291,7 +291,9 @@ async def test_hint_when_assistant_named(owner, make_client, kot):
     await post("Который час, коллеги")
     await post("Котировки выросли")
     got = await tasks(k1)
-    assert [(t["kind"], t["message"]["id"], t["called"]) for t in got] == [("hint", named["id"], True)]
+    # смотрит помощник каждое содержательное сообщение, но «позвали» — только где его имя
+    assert [(t["kind"], t["called"]) for t in got] == [("hint", True), ("hint", False), ("hint", False)]
+    assert got[0]["message"]["id"] == named["id"]
 
 
 async def test_dm_and_reminders_on_behalf(owner, make_client, kot):

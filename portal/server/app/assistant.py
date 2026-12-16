@@ -83,8 +83,7 @@ def calls_kot(text: str) -> bool:
     return any(p and p.search(text or "") for p in pats)
 
 
-# Похоже на поручение коллеге «на потом». Это только повод заглянуть: решает по смыслу сам помощник
-# (предложить автору напоминание или промолчать).
+# Похоже на поручение коллеге «на потом» — только подсказка помощнику (флаг task_like), решает он сам.
 TASK = re.compile(r"попрос|поруч|передай|передайте|скажи|скажите|напомн|пусть\s|нужно|надо\s|сделай|сделайте|"
                   r"подготов|проверь|проверьте|найди|найдите|почист|когда\s+(появ|прид|верн|будет|освобод)|"
                   r"до\s+(завтра|пятниц|понедельн|вечера|обеда|конца)", re.IGNORECASE)
@@ -101,8 +100,10 @@ def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
     полностью) и не в приёме документов (это личное)."""
     if chat.kind != "group" or topic is None or topic.assistant or topic.inbox_tags or msg.kind != "text":
         return None
-    t = msg.text
-    return chat.level if is_question(t) or calls_kot(t) or looks_like_task(t) else None
+    # каждое содержательное сообщение: что это — вопрос, поручение или болтовня, решает сам помощник по смыслу
+    # (совсем короткие «ок», «спасибо», «👍» — не повод)
+    t = (msg.text or "").strip()
+    return chat.level if len(t) >= 12 or calls_kot(t) else None
 
 
 async def watched(session: AsyncSession, chat: Chat, topic: Topic | None, msg: Message) -> list:

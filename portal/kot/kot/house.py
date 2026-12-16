@@ -19,6 +19,8 @@ from pathlib import Path
 from .extract import extract
 
 MEMORY_LIMIT = 6000
+PERSON_LIMIT = 1500    # заметок об одном сотруднике
+DIGEST_DAYS = 7        # сколько дней хранить сводки по топикам
 SKILL_LIMIT = 8000
 
 
@@ -48,6 +50,12 @@ class House:
                 chat_id INTEGER, topic_id INTEGER, user_id INTEGER, kind TEXT, ref INTEGER, ask_id INTEGER,
                 PRIMARY KEY (chat_id, topic_id, user_id));
             CREATE TABLE IF NOT EXISTS processed (task_id INTEGER PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS people (
+                user_id INTEGER PRIMARY KEY, name TEXT, notes TEXT DEFAULT '[]', updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS digests (
+                topic_id INTEGER, day TEXT, place TEXT, text TEXT, PRIMARY KEY (topic_id, day));
+            CREATE TABLE IF NOT EXISTS digest_state (topic_id INTEGER PRIMARY KEY, last_id INTEGER);
+            CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
             """)
 
     def _conn(self) -> sqlite3.Connection:
@@ -111,6 +119,44 @@ class House:
     # --- память отделов и навыки -----------------------------------------------------------
     def _memory_file(self, dept: str) -> Path:
         return self.root / "memory" / f"{safe_name(dept or 'Без отдела')}.md"
+
+    # --- память о людях: кто есть кто, как называют, чем занимается (как USER.md у агентов) --------
+    def person(self, user_id: int) -> list[str]:
+        rows = self.q("SELECT notes FROM people WHERE user_id = ?", (user_id,))
+        return json.loads(rows[0]["notes"]) if rows else []
+
+    def set_person(self, user_id: int, name: str, notes: list[str]) -> None:
+        self.x("INSERT OR REPLACE INTO people (user_id, name, notes, updated_at) VALUES (?, ?, ?, ?)",
+               (user_id, name, json.dumps(notes, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+
+    def people(self) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM people WHERE notes != '[]' ORDER BY name")
+
+    # --- сводки по топикам (ночью) --------------------------------------------------------------
+    def digest_last(self, topic_id: int) -> int:
+        rows = self.q("SELECT last_id FROM digest_state WHERE topic_id = ?", (topic_id,))
+        return rows[0]["last_id"] if rows else 0
+
+    def save_digest(self, topic_id: int, day: str, place: str, text: str, last_id: int) -> None:
+        if text:
+            old = self.q("SELECT text FROM digests WHERE topic_id = ? AND day = ?", (topic_id, day))
+            if old:   # второй прогон за день — дописать
+                text = old[0]["text"] + "\n" + text
+            self.x("INSERT OR REPLACE INTO digests VALUES (?, ?, ?, ?)", (topic_id, day, place, text))
+        self.x("INSERT OR REPLACE INTO digest_state VALUES (?, ?)", (topic_id, last_id))
+        self.x("DELETE FROM digests WHERE day < date('now', ?)", (f"-{DIGEST_DAYS} days",))
+
+    def digests(self, topic_id: int | None = None, days: int = DIGEST_DAYS) -> list[sqlite3.Row]:
+        where, args = ("AND topic_id = ?", (topic_id,)) if topic_id else ("", ())
+        return self.q(f"SELECT * FROM digests WHERE day >= date('now', ?) {where} ORDER BY day DESC, place",
+                      (f"-{days} days", *args))
+
+    def get(self, key: str) -> str | None:
+        rows = self.q("SELECT value FROM kv WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def put(self, key: str, value: str) -> None:
+        self.x("INSERT OR REPLACE INTO kv VALUES (?, ?)", (key, value))
 
     def memory(self, dept: str) -> list[str]:
         f = self._memory_file(dept)
