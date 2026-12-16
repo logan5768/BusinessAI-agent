@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
 import { useStore } from "../store";
@@ -234,7 +235,22 @@ interface Props {
   onQuote: (id: number) => void;
 }
 
+// Нажатие на имя или аватар автора в группе — личный чат с ним (как в Telegram).
+function useOpenDm() {
+  const nav = useNavigate();
+  return async (userId: number) => {
+    try {
+      const r = await api.post<{ chat_id: number }>(`/api/dm/${userId}`);
+      await useStore.getState().loadChats();
+      nav(`/chat/${r.chat_id}`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+}
+
 function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOpenMedia, onQuote }: Props) {
+  const openDm = useOpenDm();
   const me = useStore((s) => s.me);
   const press = useLongPress((x, y) => onMenu(m, x, y));
   const tagColor = useTagColor();
@@ -270,7 +286,9 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
   return (<>
     <div className={`msg-row ${out ? "out" : ""} ${tail ? "tail" : ""} ${first ? "first" : ""}`} data-mid={m.id}>
       {!out && group && (
-        <div className="avatar-slot">
+        <div className={`avatar-slot ${tail && m.sender && !m.sender.assistant ? "to-dm" : ""}`}
+             title={tail && m.sender && !m.sender.assistant ? `Написать лично: ${m.sender.name}` : undefined}
+             onClick={() => tail && m.sender && !m.sender.assistant && openDm(m.sender.id)}>
           {tail && m.sender && <Avatar id={m.sender.id} name={m.sender.name} size={34}
             emoji={m.sender.assistant ? useStore.getState().company?.assistants?.[String(m.sender.assistant_level || 1)]?.emoji : undefined}
             locked={(m.sender.assistant_level || 0) > 1} classic={!!m.sender.assistant} />}
@@ -278,7 +296,10 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
       )}
       <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""} ${(via || m.sender?.assistant) && !deleted ? "kot-look" : ""}`} {...press}>
         {showSender && !out && m.sender && !mediaOnly && (
-          <div className="sender" style={{ color: m.sender.department && !m.sender.assistant ? tagColor(m.sender.department) : colorFor(m.sender.id) }}>
+          <div className={`sender ${m.sender.assistant ? "" : "to-dm"}`}
+               title={m.sender.assistant ? undefined : `Написать лично: ${m.sender.name}`}
+               onClick={(e) => { if (m.sender && !m.sender.assistant) { e.stopPropagation(); openDm(m.sender.id); } }}
+               style={{ color: m.sender.department && !m.sender.assistant ? tagColor(m.sender.department) : colorFor(m.sender.id) }}>
             {m.sender.name}
             {!m.sender.assistant && <UserTags department={m.sender.department} tags={m.sender.tags} small />}
           </div>
