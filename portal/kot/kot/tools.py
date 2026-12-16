@@ -246,9 +246,11 @@ async def draft_event(ctx: Ctx, a: dict) -> str:
             "ends_at": end.isoformat() if end else None, "all_day": all_day, "when": when,
             "notes": str(a.get("notes") or "").strip()[:2000] or None,
             "tags": [str(t) for t in a.get("tags") or []]}
-    ctx.house.add_draft(ctx.request, "event", body, ctx.requester["id"])
-    return (f"Черновик события «{title}» ({when}) в календаре «{g['title']}» готов — автор запроса добавит его кнопкой. "
-            "Обычный сотрудник ставит события только своим тегом (отделом); «для всех» — администратор.")
+    r = await ctx.portal.create_event(ctx.requester["id"], g["id"], title, body["starts_at"], ends_at=body["ends_at"],
+                                      all_day=all_day, notes=body["notes"], tags=body["tags"])
+    ctx.house.add_done(ctx.request, "event", {**body, "event_id": r["id"]}, ctx.requester["id"])
+    return (f"Событие «{title}» ({when}) добавлено в календарь «{g['title']}». Под ответом будет кнопка «Отменить» — "
+            "не пересказывай это в ответе. (Обычный сотрудник ставит события только своему отделу; «для всех» — администратор.)")
 
 
 async def draft_message(ctx: Ctx, a: dict) -> str:
@@ -263,8 +265,11 @@ async def draft_message(ctx: Ctx, a: dict) -> str:
         some = ", ".join(e["name"] for e in found[:8]) if found else "никого не нашёл"
         raise ToolError(f"Уточните, кому написать ({some}). Список — list_employees.")
     e = found[0]
-    ctx.house.add_draft(ctx.request, "dm", {"to_id": e["id"], "to": e["name"], "text": text}, ctx.requester["id"])
-    return f"Черновик сообщения для {e['name']} готов — автор запроса отправит его кнопкой (от своего имени)."
+    r = await ctx.portal.send_dm(ctx.requester["id"], e["id"], text)
+    ctx.house.add_done(ctx.request, "dm", {"to_id": e["id"], "to": e["name"], "text": text, "message_id": r["id"]},
+                       ctx.requester["id"])
+    return (f"Отправлено {e['name']} от имени автора запроса (с пометкой «через» тебя). Под ответом будет кнопка "
+            "«Отменить» — не пересказывай сообщение в ответе.")
 
 
 async def set_reminder(ctx: Ctx, a: dict) -> str:
@@ -275,7 +280,9 @@ async def set_reminder(ctx: Ctx, a: dict) -> str:
     if day:
         due = due.replace(hour=9)
     r = await ctx.portal.add_reminder(ctx.requester["id"], text, due.isoformat())
-    return f"Напоминание №{r['id']} поставлено на {due:%d.%m.%Y %H:%M}: «{text}». Придёт в чат со мной."
+    ctx.house.add_done(ctx.request, "reminder", {"reminder_id": r["id"], "text": text, "when": f"{due:%d.%m %H:%M}"},
+                       ctx.requester["id"])
+    return f"Напоминание №{r['id']} поставлено на {due:%d.%m.%Y %H:%M}. Под ответом будет кнопка «Отменить»."
 
 
 async def list_reminders(ctx: Ctx, a: dict) -> str:
@@ -388,8 +395,8 @@ BASE: dict[str, Tool] = {
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
     "list_events": (list_events, "Календарь групп: события (собрания, сроки, праздники) с датой, временем и для кого.",
                     obj([], days={"type": "integer", "description": "на сколько дней вперёд, по умолчанию 60"})),
-    "draft_event": (draft_event, "Добавить событие в календарь группы: черновик с кнопкой «Добавить в календарь» "
-                    "(сотрудник подтверждает одним нажатием). Время — местное.",
+    "add_event": (draft_event, "Добавить событие в календарь группы — сразу, от имени автора запроса "
+                    "(под ответом будет «Отменить»). Время — местное.",
                     obj(["title", "starts_at"], title=S, group=GROUP,
                         starts_at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ, или ГГГГ-ММ-ДД на весь день"},
                         ends_at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ, необязательно"},
@@ -397,8 +404,9 @@ BASE: dict[str, Tool] = {
                         tags={"type": "array", "items": S,
                               "description": "для кого (теги); пусто — для всех (только администратор). "
                                              "Обычному сотруднику — его отдел"})),
-    "draft_message": (draft_message, "Написать коллеге в личный чат: черновик с кнопкой «Отправить» — сообщение уйдёт "
-                      "от имени автора запроса после его нажатия. Сам ты личные чаты не читаешь.",
+    "message_colleague": (draft_message, "Написать коллеге в личный чат — отправляется сразу, от имени автора запроса "
+                      "с пометкой «через» тебя; под ответом будет «Отменить». Текст — его словами, коротко, без приветствий и подписи. "
+                      "Сам ты личные чаты не читаешь.",
                       obj(["to", "text"], to={"type": "string", "description": "кому: ФИО или имя и фамилия"}, text=S)),
     "set_reminder": (set_reminder, "Поставить напоминание автору запроса: в срок оно придёт ему в чат с тобой (с push). "
                      "Время — местное.",

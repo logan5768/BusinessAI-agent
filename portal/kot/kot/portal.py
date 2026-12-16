@@ -79,6 +79,12 @@ class Portal:
         return await self._call("POST", "/api/worker/dm",
                                 json={"requester_id": requester_id, "to_user_id": to_user_id, "text": text})
 
+    async def undo_dm(self, message_id: int, requester_id: int) -> None:
+        await self._call("DELETE", f"/api/worker/dm/{message_id}", params={"requester_id": requester_id})
+
+    async def undo_event(self, event_id: int, requester_id: int) -> None:
+        await self._call("DELETE", f"/api/worker/events/{event_id}", params={"requester_id": requester_id})
+
     async def add_reminder(self, requester_id: int, text: str, due_at: str) -> dict:
         return await self._call("POST", "/api/worker/reminders",
                                 json={"requester_id": requester_id, "text": text, "due_at": due_at})

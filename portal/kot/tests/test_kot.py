@@ -19,26 +19,14 @@ async def test_answer_with_buttons_ok_more_bad(people, make_kot):
 
     msgs = await last_messages(emp, chat)
     answer = msgs[-1]
-    assert answer["sender"]["assistant"] and answer["reply_to_id"] == task["id"]
+    assert answer["sender"]["assistant"] and answer["reply_to_id"] is None   # в личке без цитаты
     assert answer["text"].startswith("Ответ на:") and "Иван Петров" in script.calls[0][0]
-    assert [b["text"] for row in answer["buttons"] for b in row] == ["✏️ Дополнить запрос", "👍 Полезно", "👎 Не полезно"]
-
-    # «Дополнить запрос»: вопрос, уточнение, обновлённый ответ; служебные сообщения убраны
-    await press(emp, answer["id"], f"more:{answer['id']}")
-    await drain(kot)
-    ask = (await last_messages(emp, chat))[-1]
-    assert ask["text"].startswith("✏️ Напишите, что добавить")
-    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Добавь сроки поставки"})
-    await drain(kot)
-    msgs = await last_messages(emp, chat)
-    alive = [m for m in msgs if m["kind"] != "deleted"]
-    assert [m["id"] for m in alive] == [task["id"], answer["id"]]
-    assert "Дополнение от сотрудника" in script.calls[-1][0] and "сроки поставки" in alive[-1]["text"]
+    assert [b["text"] for row in answer["buttons"] for b in row] == ["👍", "👎"]
 
     # «Полезно» убирает кнопки
     await press(emp, answer["id"], f"ok:{answer['id']}")
     await drain(kot)
-    assert (await last_messages(emp, chat))[-2]["buttons"] is None
+    assert (await last_messages(emp, chat))[-1]["buttons"] is None
 
     # «Не полезно» удаляет ответ и задачу
     task2 = (await emp.post(f"/api/chats/{chat}/messages", json={"text": "Ещё вопрос"})).json()
@@ -228,46 +216,45 @@ async def _const(text):
     return text
 
 
-async def test_event_from_request_with_button(people, make_kot):
+async def test_actions_done_at_once_with_undo(people, make_kot):
+    """Событие, сообщение коллеге и напоминание выполняются сразу; под ответом — строки и «Отменить»."""
     (owner, mo), (emp, me) = people
     kot = make_kot(1)
 
     async def plan(prompt, ctx):
-        await call(ctx, "draft_event", {"title": "Привоз фанеры", "starts_at": "2030-05-14 15:00", "tags": ["Склад"]})
-        return "Готово, подтвердите кнопкой."
+        for name, args in (("add_event", {"title": "Привоз фанеры", "starts_at": "2030-05-14 15:00", "tags": ["Склад"]}),
+                           ("message_colleague", {"to": "Ольга Владелец", "text": "Фанеру привезли, место готово."}),
+                           ("set_reminder", {"text": "Проверить фанеру", "at": "2030-05-14 15:00"})):
+            out, err = await call(ctx, name, args)
+            assert not err, out
+        return "Готово."
     engines.override = Script(plan)
     chat = await assistant_chat(emp, 1)
-    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Добавь в календарь привоз фанеры"})
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Фанера: в календарь, Ольге и напомни мне"})
     await drain(kot)
-    draft = (await last_messages(emp, chat))[-1]
-    assert draft["text"].startswith("📅 Событие") and "14.05.2030 15:00" in draft["text"]
-    assert draft["buttons"][0][0]["text"] == "✅ Добавить в календарь"
-    await press(emp, draft["id"], draft["buttons"][0][0]["data"])
-    await drain(kot)
-    assert (await last_messages(emp, chat))[-1]["text"].startswith("✅ Готово")
+    answer = (await last_messages(emp, chat))[-1]
+    assert answer["text"].startswith("Готово.")
+    assert "📅 14.05.2030 15:00 — Привоз фанеры" in answer["text"] and "✉️ Ольга Владелец: «Фанеру привезли" in answer["text"]
+    assert "⏰ Напомню 14.05 15:00: Проверить фанеру" in answer["text"]
+    undo = [row[0] for row in answer["buttons"] if row[0]["data"].startswith("undo:")]
+    assert [b["text"] for b in undo] == ["↩️ Убрать событие", "↩️ Отменить сообщение Ольга Владелец", "↩️ Отменить напоминание"]
+
+    # всё уже сделано — без нажатий
     g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
-    evs = (await emp.get(f"/api/chats/{g['id']}/events", params={"start": "2030-05-01T00:00:00Z", "end": "2030-06-01T00:00:00Z"})).json()
-    assert [(e["title"], e["tags"]) for e in evs] == [("Привоз фанеры", ["Склад"])]
-
-
-async def test_dm_and_reminder(people, make_kot):
-    (owner, mo), (emp, me) = people
-    kot = make_kot(1)
-
-    async def plan(prompt, ctx):
-        await call(ctx, "draft_message", {"to": "Ольга Владелец", "text": "Ольга, привезли фанеру."})
-        out, err = await call(ctx, "set_reminder", {"text": "Проверить фанеру", "at": "2030-05-14 15:00"})
-        assert not err, out
-        listed, _ = await call(ctx, "list_reminders", {})
-        assert "Проверить фанеру" in listed
-        return "Сделано."
-    engines.override = Script(plan)
-    chat = await assistant_chat(emp, 1)
-    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Напиши Ольге про фанеру и напомни мне проверить"})
-    await drain(kot)
-    draft = (await last_messages(emp, chat))[-1]
-    assert draft["text"].startswith("✉️ Сообщение для Ольга Владелец")
-    await press(emp, draft["id"], draft["buttons"][0][0]["data"])
-    await drain(kot)
+    period = {"start": "2030-05-01T00:00:00Z", "end": "2030-06-01T00:00:00Z"}
+    assert [e["title"] for e in (await emp.get(f"/api/chats/{g['id']}/events", params=period)).json()] == ["Привоз фанеры"]
     dm = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "dm")
-    assert dm["last_message"]["text"] == "Ольга, привезли фанеру." and dm["title"] == "Иван Петров"
+    assert dm["last_message"]["text"] == "Фанеру привезли, место готово."
+
+    # «Отменить» сообщение: исчезает у обоих, строка помечена, кнопка снята
+    await press(emp, answer["id"], undo[1]["data"])
+    await drain(kot)
+    answer = next(m for m in await last_messages(emp, chat) if m["id"] == answer["id"])
+    assert "↩️ Отменено — Ольга Владелец" in answer["text"]
+    assert all(b["data"] != undo[1]["data"] for row in answer["buttons"] for b in row)
+    msgs = (await owner.get(f"/api/chats/{dm['id']}/messages")).json()["messages"]
+    assert "Фанеру привезли, место готово." not in [m["text"] for m in msgs]
+    # «Убрать событие»
+    await press(emp, answer["id"], undo[0]["data"])
+    await drain(kot)
+    assert (await emp.get(f"/api/chats/{g['id']}/events", params=period)).json() == []

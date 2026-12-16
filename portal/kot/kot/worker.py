@@ -40,8 +40,26 @@ ATTACH_TEXT = 15000
 
 
 def answer_buttons(answer_id: int) -> list:
-    return [[{"text": "✏️ Дополнить запрос", "data": f"more:{answer_id}"}],
-            [{"text": "👍 Полезно", "data": f"ok:{answer_id}"}, {"text": "👎 Не полезно", "data": f"bad:{answer_id}"}]]
+    # уточнить запрос — просто следующим сообщением; кнопки — только оценка
+    return [[{"text": "👍", "data": f"ok:{answer_id}"}, {"text": "👎", "data": f"bad:{answer_id}"}]]
+
+
+def done_line(kind: str, b: dict) -> str:
+    """Строка о выполненном действии под ответом помощника."""
+    if kind == "dm":
+        return f"✉️ {b['to']}: «{b['text']}»"
+    if kind == "reminder":
+        return f"⏰ Напомню {b['when']}: {b['text']}"
+    if kind == "event":
+        return f"📅 {b['when']} — {b['title']} (календарь «{b['where']}»)"
+    return ""
+
+
+def undo_button(d) -> dict:
+    b = json.loads(d["body"])
+    label = {"dm": f"Отменить сообщение {b.get('to', '')}", "reminder": "Отменить напоминание",
+             "event": "Убрать событие"}.get(d["kind"], "Отменить")
+    return {"text": f"↩️ {label}".strip(), "data": f"undo:{d['id']}"}
 
 
 def draft_buttons(draft_id: int, kind: str = "") -> list:
@@ -177,8 +195,9 @@ class Kot:
             await self.portal.post(chat_id, "Опишите задачу текстом или пришлите документ.", topic_id, reply_to_id=msg["id"])
             return
         prompt = f"Запрос от: {prompts.describe(t)}\n\nЗадача:\n{text or '(без текста, только вложения)'}{files}"
+        # в личке с помощником цитата не нужна — и так ясно, на что ответ; в группе — нужна
         answer_id = await self.portal.post(chat_id, f"⏳ {self.info.get('name', 'Помощник')} думает…", topic_id,
-                                           reply_to_id=msg["id"])
+                                           reply_to_id=None if t["chat"]["kind"] == "assistant" else msg["id"])
         await self.answer(t, answer_id, prompt, msg["id"])
 
     async def on_hint(self, t: dict) -> None:
@@ -223,14 +242,22 @@ class Kot:
             with suppress(PortalError):
                 await self.portal.edit(answer_id, text="⚠️ Не получилось получить ответ. Попробуйте чуть позже.")
             return
-        text = (text or "Не получилось сформулировать ответ. Попробуйте переформулировать задачу.")[:MAX_LEN]
+        # сделанное сразу (сообщение коллеге, напоминание, событие) — строками под ответом, у каждого «Отменить»
+        done = self.house.done_for(request)
+        lines = [done_line(d["kind"], json.loads(d["body"])) for d in done]
+        text = (text or "").strip() or ("Готово." if done else "Не получилось сформулировать ответ. Переформулируйте задачу.")
+        if lines:
+            text = f"{text}\n\n" + "\n".join(lines)
+        buttons = [[undo_button(d)] for d in done] + answer_buttons(answer_id)
         try:
-            await self.portal.edit(answer_id, text=text, buttons=answer_buttons(answer_id))
+            await self.portal.edit(answer_id, text=text[:MAX_LEN], buttons=buttons)
         except PortalError:
             return   # ответ успели удалить
+        for d in done:
+            self.house.set_draft(d["id"], preview_id=answer_id)
         self.house.save_answer(answer_id, task_id, t["requester"]["id"], chat_id, topic_id, prompt)
-        for d in self.house.drafts_for(request):
-            await self.show_draft(chat_id, topic_id, d, reply_to=answer_id)
+        for d in self.house.drafts_for(request):   # посты, опросы, группы, топики — по-прежнему черновиком
+            await self.show_draft(chat_id, topic_id, d)
 
     async def take_attachments(self, t: dict) -> str:
         """Вложения задачи — в домик; их текст — в запрос."""
@@ -253,6 +280,9 @@ class Kot:
         data, who, msg = t.get("data", ""), t["requester"], t["message"]
         chat_id, topic_id = self.place(t)
         kind, _, rest = data.partition(":")
+        if kind == "undo":
+            await self.undo(t, int(rest or 0))
+            return
         if kind == "draft":
             action, _, sid = rest.partition(":")
             await self.on_draft_button(t, action, int(sid or 0))
@@ -274,6 +304,30 @@ class Kot:
             ask = await self.portal.post(chat_id, "✏️ Напишите, что добавить к запросу.", topic_id,
                                          reply_to_id=row["answer_id"])
             self.house.set_pending(chat_id, topic_id, who["id"], "more", row["answer_id"], ask)
+
+    async def undo(self, t: dict, did: int) -> None:
+        """«Отменить» под ответом: убрать сделанное (сообщение коллеге, напоминание, событие)."""
+        who, msg = t["requester"], t["message"]
+        d = self.house.draft(did)
+        if d is None or d["requester_id"] != who["id"]:
+            return
+        b = json.loads(d["body"])
+        if d["status"] == "done":
+            try:
+                if d["kind"] == "dm":
+                    await self.portal.undo_dm(b["message_id"], who["id"])
+                elif d["kind"] == "reminder":
+                    await self.portal.cancel_reminder(b["reminder_id"], who["id"])
+                elif d["kind"] == "event":
+                    await self.portal.undo_event(b["event_id"], who["id"])
+            except PortalError as e:
+                if e.status != 404:   # уже нет (напоминание пришло, событие удалили) — просто снимаем кнопку
+                    raise
+            self.house.set_draft(did, status="undone")
+        line = done_line(d["kind"], b)
+        text = (msg.get("text") or "").replace(line, f"↩️ Отменено — {line.split(' ', 1)[-1]}", 1)
+        rows = [[x for x in row if x.get("data") != f"undo:{did}"] for row in (msg.get("buttons") or [])]
+        await self.portal.edit(msg["id"], text=text, buttons=[r for r in rows if r] or None, clear_buttons=not any(rows))
 
     async def show_draft(self, chat_id: int, topic_id: int | None, d, reply_to: int | None = None,
                          preview_id: int | None = None) -> None:

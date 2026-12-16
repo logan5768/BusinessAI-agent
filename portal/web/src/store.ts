@@ -133,6 +133,9 @@ export const useStore = create<State>((set, get) => ({
       if (type === "message") {
         set((s) => ({ typing: { ...s.typing, [key(m.chat_id, m.topic_id)]: [] } }));
         get().loadChats().catch(() => {});
+      } else if (get().chats.some((c) => c.last_message?.id === m.id)) {
+        // правка или удаление последнего сообщения — обновить подпись в списке чатов («Кот думает…» → ответ)
+        get().loadChats().catch(() => {});
       }
     } else if (type === "read") {
       const k = key(ev.chat_id as number, ev.topic_id as number | null);

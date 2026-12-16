@@ -482,3 +482,31 @@ async def cancel_reminder(reminder_id: int, user_id: int, w: Worker = Depends(wo
     await session.delete(r)
     await session.commit()
     return {"ok": True}
+
+
+@router.delete("/dm/{message_id}")
+async def undo_dm(message_id: int, requester_id: int, w: Worker = Depends(worker),
+                  session: AsyncSession = Depends(get_session)) -> dict:
+    """«Отменить» под ответом помощника: сообщение, отправленное через него, исчезает у обоих."""
+    msg = await session.get(Message, message_id)
+    chat = await session.get(Chat, msg.chat_id) if msg is not None else None
+    if (msg is None or msg.deleted_at is not None or chat is None or chat.kind != "dm"
+            or msg.sender_id != requester_id or not (msg.extra or {}).get("via")):
+        raise HTTPException(404, "Нет такого сообщения")
+    msg.deleted_at = now()
+    await session.commit()
+    await C.broadcast(session, chat, None, msg, "message_deleted")
+    return {"ok": True}
+
+
+@router.delete("/events/{event_id}")
+async def undo_event(event_id: int, requester_id: int, w: Worker = Depends(worker),
+                     session: AsyncSession = Depends(get_session)) -> dict:
+    from .. import calendar as K
+    from ..models import Event
+    ev = await session.get(Event, event_id)
+    who = await requester(session, requester_id)
+    if ev is None or not K.can_edit(who, ev):
+        raise HTTPException(404, "Нет такого события")
+    await K.delete(session, ev)
+    return {"ok": True}

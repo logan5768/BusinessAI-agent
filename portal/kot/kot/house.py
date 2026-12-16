@@ -144,6 +144,15 @@ class House:
         return self.x("INSERT INTO drafts (request, kind, body, requester_id) VALUES (?, ?, ?, ?)",
                       (request, kind, json.dumps(body, ensure_ascii=False), requester_id))
 
+    def add_done(self, request: str, kind: str, body: dict, requester_id: int) -> int:
+        """Действие уже выполнено (сообщение коллеге, напоминание, событие) — под ответом будет «Отменить»."""
+        did = self.add_draft(request, kind, body, requester_id)
+        self.set_draft(did, status="done")
+        return did
+
+    def done_for(self, request: str) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM drafts WHERE request = ? AND status = 'done' ORDER BY id", (request,))
+
     def drafts_for(self, request: str) -> list[sqlite3.Row]:
         return self.q("SELECT * FROM drafts WHERE request = ? AND status = 'new' ORDER BY id", (request,))
 
