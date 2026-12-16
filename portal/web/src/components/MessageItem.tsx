@@ -183,6 +183,51 @@ function Hint({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
   );
 }
 
+interface Offer {
+  for: number; question: string; text: string; targets: { id: number; name: string }[];
+  any_of?: boolean; on_online?: boolean; due_at?: string | null; status: "new" | "accepted" | "declined";
+  by: string; level?: number;
+}
+
+/** Предложение помощника автору поручения: «Напомнить Ире или Бечиной, когда появятся?» — видит только автор
+ *  (сервер не отдаёт его остальным). Карточка в стиле подсказки, кнопки «Напомнить» / «Не надо». */
+function OfferCard({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
+  const offer = (m.extra as { offer?: Offer } | null)?.offer;
+  const emoji = useStore((s) => s.company?.assistants?.[String(offer?.level || 1)]?.emoji);
+  const [busy, setBusy] = useState(false);
+  if (!offer || offer.status === "declined" || m.kind === "deleted") return null;
+  async function answer(accept: boolean) {
+    setBusy(true);
+    try {
+      await api.post(`/api/reminders/offers/${m.id}`, { accept });
+    } catch (e) {
+      toast((e as Error).message);
+    }
+    setBusy(false);
+  }
+  const names = offer.targets.map((t) => t.name).join(offer.any_of ? " или " : " и ");
+  const when = offer.on_online ? "когда появится в портале"
+    : offer.due_at ? new Date(offer.due_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <div className={`hint-row ${out ? "out" : ""} ${group && !out ? "with-avatar" : ""}`}>
+      <div className="kot-hint offer">
+        <div className="kot-hint-head"><span>{emoji || "🐱"} {offer.by} · видите только вы</span></div>
+        {offer.status === "accepted" ? (
+          <div className="kot-hint-text">⏰ Напомню {names} — {when}: «{offer.text}»</div>
+        ) : (
+          <>
+            <div className="kot-hint-text">{offer.question}<div className="offer-text">«{offer.text}»</div></div>
+            <div className="offer-actions">
+              <button className="primary" disabled={busy} onClick={() => answer(true)}>Напомнить</button>
+              <button disabled={busy} onClick={() => answer(false)}>Не надо</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   m: Message;
   out: boolean;
@@ -293,6 +338,7 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
       </div>
     </div>
     <Hint m={m} group={group} out={out} />
+    <OfferCard m={m} group={group} out={out} />
   </>);
 }
 

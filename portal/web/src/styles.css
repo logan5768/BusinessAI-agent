@@ -669,3 +669,10 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 @keyframes reminder-ring { 0%, 60%, 100% { transform: rotate(0); } 64% { transform: rotate(-16deg); } 68% { transform: rotate(14deg); }
   72% { transform: rotate(-12deg); } 76% { transform: rotate(10deg); } 80% { transform: rotate(-6deg); } 84% { transform: rotate(4deg); } }
 @media (prefers-reduced-motion: reduce) { .reminder-card, .reminder-card.waiting .reminder-alarm { animation: none; } }
+
+/* предложение помощника автору поручения — как подсказка, с кнопками */
+.kot-hint.offer .offer-text { color: var(--text2); margin-top: 2px; }
+.offer-actions { display: flex; gap: 6px; margin-top: 6px; }
+.offer-actions button { border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 8px; padding: 3px 10px; font-size: 13px; cursor: pointer; }
+.offer-actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.offer-actions button:disabled { opacity: .6; cursor: default; }

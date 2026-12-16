@@ -330,4 +330,12 @@ class Reminder(Base):
     due_at: Mapped[datetime] = mapped_column(TZDateTime(), index=True)
     sent_at: Mapped[datetime | None] = mapped_column(TZDateTime())
     seen_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # сотрудник увидел карточку в портале
+    author_id: Mapped[int | None] = mapped_column(Integer)     # кто поставил (None или сам — напоминание себе)
+    on_online: Mapped[bool | None] = mapped_column(Boolean, default=False)   # «когда появится в портале»
+    group_key: Mapped[str | None] = mapped_column(String(40))  # «Ире или Бечиной»: сработало у одного — у других снято
+    source_message_id: Mapped[int | None] = mapped_column(Integer)   # из какого сообщения выросло (Кот следит)
+    source_chat_id: Mapped[int | None] = mapped_column(Integer)
+    source_topic_id: Mapped[int | None] = mapped_column(Integer)
+    cancelled_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # снято (можно вернуть)
+    cancel_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

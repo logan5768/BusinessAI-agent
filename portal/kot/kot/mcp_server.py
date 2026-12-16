@@ -21,7 +21,7 @@ def make_ctx(portal: Portal | None = None) -> Ctx:
     house = House(cfg.house)
     return Ctx(level=raw.get("level", 1), request=raw.get("request", ""), requester=raw.get("requester", {}),
                chat=raw.get("chat", {}), topic=raw.get("topic"), portal=portal or Portal(cfg.portal_url, cfg.token),
-               house=house, connectors=connectors.load(house.root / "secrets"))
+               house=house, connectors=connectors.load(house.root / "secrets"), message_id=raw.get("message_id"))
 
 
 async def run_tool(name: str, args: dict) -> tuple[str, bool]:

@@ -469,7 +469,7 @@ async def new_reminder(form: ReminderForm, w: Worker = Depends(worker), session:
 @router.get("/reminders")
 async def list_reminders(user_id: int, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
     from .. import reminders as R
-    return [R.payload(r) for r in await R.pending(session, await requester(session, user_id))]
+    return await R.payloads(session, await R.pending(session, await requester(session, user_id)))
 
 
 @router.delete("/reminders/{reminder_id}")
@@ -477,7 +477,7 @@ async def cancel_reminder(reminder_id: int, user_id: int, w: Worker = Depends(wo
                           session: AsyncSession = Depends(get_session)) -> dict:
     from ..models import Reminder
     r = await session.get(Reminder, reminder_id)
-    if r is None or r.user_id != user_id or r.sent_at is not None:
+    if r is None or user_id not in (r.user_id, r.author_id) or r.sent_at is not None:
         raise HTTPException(404, "Нет такого напоминания")
     await session.delete(r)
     await session.commit()
@@ -509,4 +509,109 @@ async def undo_event(event_id: int, requester_id: int, w: Worker = Depends(worke
     if ev is None or not K.can_edit(who, ev):
         raise HTTPException(404, "Нет такого события")
     await K.delete(session, ev)
+    return {"ok": True}
+
+
+# --- поручения из чата: предложение автору, слежение за разговором --------------------------------
+
+class OfferForm(BaseModel):
+    message_id: int
+    question: str = Field(..., min_length=1, max_length=300)      # «Напомнить Ире или Бечиной, когда появятся?»
+    text: str = Field(..., min_length=1, max_length=500)          # текст напоминания получателю
+    target_ids: list[int] = Field(..., min_length=1, max_length=5)
+    any_of: bool = False                                          # «или» — сработает у первого, у других снимется
+    on_online: bool = True                                        # когда появится в портале; иначе — в срок due_at
+    due_at: datetime | None = None
+
+
+@router.post("/offers")
+async def offer(form: OfferForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Помощник увидел в топике поручение коллеге «на потом» и предлагает автору напоминание.
+    Предложение видит только автор сообщения; соглашается он сам — кнопкой."""
+    msg, chat, topic = await own(session, w, form.message_id)
+    if chat.kind != "group" or not A.group_readable(w.level, chat, topic) or msg.sender_id is None:
+        raise HTTPException(404, "Нет такого сообщения")
+    members = set(await C.chat_member_ids(session, chat.id))
+    targets = []
+    for uid in dict.fromkeys(form.target_ids):
+        u = await session.get(User, uid)
+        if u is None or u.blocked or u.assistant_level is not None or uid not in members:
+            raise HTTPException(422, f"Сотрудник {uid} не участник этой группы")
+        targets.append({"id": u.id, "name": u.full_name})
+    if not form.on_online and (form.due_at is None or form.due_at.tzinfo is None):
+        raise HTTPException(422, "Нужно время с часовым поясом или «когда появится»")
+    msg.extra = {**(msg.extra or {}), "offer": {
+        "for": msg.sender_id, "question": form.question.strip(), "text": form.text.strip(), "targets": targets,
+        "any_of": form.any_of and len(targets) > 1, "on_online": form.on_online,
+        "due_at": form.due_at.isoformat() if form.due_at else None, "status": "new",
+        "by": w.user.full_name, "level": w.level}}
+    await session.commit()
+    await C.broadcast(session, chat, topic, msg, "message_updated")
+    return {"ok": True}
+
+
+async def linked(session: AsyncSession, w: Worker, reminder_id: int):
+    from ..models import Reminder
+    r = await session.get(Reminder, reminder_id)
+    chat = await session.get(Chat, r.source_chat_id) if r is not None and r.source_chat_id else None
+    topic = await session.get(Topic, r.source_topic_id) if r is not None and r.source_topic_id else None
+    if r is None or chat is None or not A.group_readable(w.level, chat, topic):
+        raise HTTPException(404, "Нет такого напоминания")
+    return r
+
+
+class CancelForm(BaseModel):
+    note: str = Field(..., min_length=1, max_length=300)   # почему снято — увидит автор
+
+
+@router.post("/reminders/{reminder_id}/cancel")
+async def cancel_linked(reminder_id: int, form: CancelForm, w: Worker = Depends(worker),
+                        session: AsyncSession = Depends(get_session)) -> dict:
+    """Помощник по разговору решил, что напоминание больше не нужно. Автору — строчка с «Вернуть»."""
+    from .. import reminders as R
+    await R.cancel(session, await linked(session, w, reminder_id), form.note)
+    return {"ok": True}
+
+
+class ChangeForm(BaseModel):
+    text: str | None = Field(None, max_length=500)
+    due_at: datetime | None = None
+    on_online: bool | None = None
+    note: str = Field(..., min_length=1, max_length=300)
+
+
+@router.patch("/reminders/{reminder_id}")
+async def change_linked(reminder_id: int, form: ChangeForm, w: Worker = Depends(worker),
+                        session: AsyncSession = Depends(get_session)) -> dict:
+    """Помощник по разговору поменял напоминание (время, текст). Автору — строчка об этом."""
+    from .. import reminders as R
+    r = await linked(session, w, reminder_id)
+    if r.sent_at is not None or r.cancelled_at is not None:
+        raise HTTPException(409, "Напоминание уже сработало или снято")
+    if form.text and form.text.strip():
+        r.text = " ".join(form.text.split())[:500]
+    if form.on_online:
+        r.on_online, r.due_at = True, (now() if hub.online(r.user_id) else R.WAITING)
+    elif form.due_at is not None:
+        if form.due_at.tzinfo is None or form.due_at <= now():
+            raise HTTPException(422, "Нужно будущее время с часовым поясом")
+        r.on_online, r.due_at = False, form.due_at
+    await session.commit()
+    await R.tell_author(session, r, f"✏️ Поменял напоминание: {form.note}")
+    return {"ok": True}
+
+
+class RestoreForm(BaseModel):
+    requester_id: int
+
+
+@router.post("/reminders/{reminder_id}/restore")
+async def restore_reminder(reminder_id: int, form: RestoreForm, w: Worker = Depends(worker),
+                           session: AsyncSession = Depends(get_session)) -> dict:
+    from .. import reminders as R
+    from ..models import Reminder
+    r = await session.get(Reminder, reminder_id)
+    if r is None:
+        raise HTTPException(404, "Нет такого напоминания")
+    await R.restore(session, r, await requester(session, form.requester_id))
     return {"ok": True}

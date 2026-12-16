@@ -341,3 +341,50 @@ async def test_dm_and_reminders_on_behalf(owner, make_client, kot):
         assert await reminders.fire_due(s) == 1
     assert (await a.post(f"/api/reminders/{rid}/seen")).status_code == 200
     assert (await a.get("/api/reminders/fresh")).json() == []
+
+
+async def test_task_offer_on_online_any_of_and_watch(owner, make_client, kot):
+    from app import reminders
+    (a, ma), (b, mb), (d, md) = await people(owner, make_client)
+    k1 = kot(1)
+    await tasks(k1)
+    chat = await main_group(a)
+    sklad = await topic_id(a, chat["id"], "Склад")
+    msgs = lambda c: c.get(f"/api/chats/{chat['id']}/messages", params={"topic_id": sklad})  # noqa: E731
+    src = (await a.post(f"/api/chats/{chat['id']}/messages", json={
+        "topic_id": sklad, "text": "Когда появится Анна или Мария, попросите найти сетку и почистить"})).json()
+    got = await tasks(k1)
+    assert [(t["kind"], t["task_like"]) for t in got] == [("hint", True)]   # поручение — повод заглянуть
+
+    # помощник предлагает автору — видит только автор
+    r = await k1.post("/api/worker/offers", json={"message_id": src["id"], "question": "Напомнить Анне или Марии?",
+                                                   "text": "Найти сетку и почистить", "target_ids": [mb["id"], md["id"]],
+                                                   "any_of": True, "on_online": True})
+    assert r.status_code == 200
+    mine = next(m for m in (await msgs(a)).json()["messages"] if m["id"] == src["id"])
+    assert mine["extra"]["offer"]["status"] == "new"
+    theirs = next(m for m in (await msgs(b)).json()["messages"] if m["id"] == src["id"])
+    assert not (theirs["extra"] or {}).get("offer")
+    assert (await b.post(f"/api/reminders/offers/{src['id']}", json={"accept": True})).status_code == 404
+    assert (await a.post(f"/api/reminders/offers/{src['id']}", json={"accept": True})).json()["status"] == "accepted"
+
+    # кто-то пишет в разговоре — помощнику задача «следить» со списком открытых напоминаний
+    await d.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": sklad, "text": "Сетку уже почистили утром"})
+    watch = [t for t in await tasks(k1) if t["kind"] == "watch"]
+    assert len(watch) == 1 and len(watch[0]["reminders"]) == 2
+    rid = watch[0]["reminders"][0]["id"]
+    assert (await k1.post(f"/api/worker/reminders/{rid}/cancel", json={"note": "Мария: уже почистили"})).status_code == 200
+    kot_chat = next(c for c in (await a.get("/api/chats")).json() if c["kind"] == "assistant")
+    note = (await a.get(f"/api/chats/{kot_chat['id']}/messages")).json()["messages"][-1]
+    assert note["text"].startswith("↩️ Снял напоминание Анна Сидорова или Мария Счётова: Мария: уже почистили")
+    assert note["buttons"][0][0]["data"] == f"restore:{rid}"
+    assert (await k1.post(f"/api/worker/reminders/{rid}/restore", json={"requester_id": mb["id"]})).status_code == 403
+    assert (await k1.post(f"/api/worker/reminders/{rid}/restore", json={"requester_id": ma["id"]})).status_code == 200
+
+    # Анна появилась — напоминание ей; Марии снято (хватило одной)
+    await reminders.appeared(mb["id"])
+    b_kot = next(c for c in (await b.get("/api/chats")).json() if c["kind"] == "assistant")
+    assert b_kot["last_message"]["text"] == "⏰ Напоминание от Иван Петров (через Кот ИИ): Найти сетку и почистить"
+    await reminders.appeared(md["id"])
+    d_kot = next((c for c in (await d.get("/api/chats")).json() if c["kind"] == "assistant"), None)
+    assert d_kot is None or "Найти сетку" not in ((d_kot["last_message"] or {}).get("text") or "")

@@ -258,3 +258,41 @@ async def test_actions_done_at_once_with_undo(people, make_kot):
     await press(emp, answer["id"], undo[0]["data"])
     await drain(kot)
     assert (await emp.get(f"/api/chats/{g['id']}/events", params=period)).json() == []
+
+
+async def test_kot_offers_and_watches_conversation(people, make_kot):
+    """Поручение «на потом» → Кот предлагает автору напоминание; «уже почистили» → Кот сам снимает,
+    автору строчка с «Вернуть»; кнопка возвращает."""
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+
+    async def plan(prompt, ctx):
+        if "поручение или просьба к конкретным коллегам" in prompt:
+            out, err = await call(ctx, "offer_reminder", {"to": ["Ольга Владелец"], "text": "Найти сетку и почистить"})
+            assert not err, out
+            return "ПРОПУСК"
+        if "ждут открытые напоминания" in prompt:
+            rid = int(prompt.split("№", 1)[1].split(":", 1)[0])
+            out, err = await call(ctx, "cancel_linked_reminder", {"id": rid, "reason": "Иван: уже почистили"})
+            assert not err, out
+            return "ПРОПУСК"
+        return "ПРОПУСК"
+    engines.override = Script(plan)
+    g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    topic = next(t["id"] for t in (await emp.get(f"/api/chats/{g['id']}")).json()["topics"] if t["title"] == "Склад")
+    src = (await emp.post(f"/api/chats/{g['id']}/messages", json={
+        "topic_id": topic, "text": "Когда появится Ольга, попросите найти сетку и почистить"})).json()
+    await drain(kot)
+    mine = next(m for m in await last_messages(emp, g["id"], topic) if m["id"] == src["id"])
+    assert mine["extra"]["offer"]["targets"][0]["name"] == "Ольга Владелец"
+    assert (await emp.post(f"/api/reminders/offers/{src['id']}", json={"accept": True})).status_code == 200
+
+    await emp.post(f"/api/chats/{g['id']}/messages", json={"topic_id": topic, "text": "Отбой, сетку уже почистили"})
+    await drain(kot)
+    chat = await assistant_chat(emp, 1)
+    note = (await last_messages(emp, chat))[-1]
+    assert note["text"].startswith("↩️ Снял напоминание Ольга Владелец: Иван: уже почистили")
+    await press(emp, note["id"], note["buttons"][0][0]["data"])
+    await drain(kot)
+    note = (await last_messages(emp, chat))[-1]
+    assert note["text"].startswith("✅ Вернул напоминание") and note["buttons"] is None

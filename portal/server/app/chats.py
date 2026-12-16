@@ -228,6 +228,15 @@ def poll_payload(m: Message, votes, users: dict[int, User], viewer_id: int | Non
     }
 
 
+def _extra_for(extra: dict | None, viewer_id: int | None) -> dict | None:
+    """Предложение помощника автору поручения («напомнить Ире?») видит только сам автор."""
+    if not extra or "offer" not in extra:
+        return extra
+    if viewer_id is not None and extra["offer"].get("for") == viewer_id:
+        return extra
+    return {k: v for k, v in extra.items() if k != "offer"} or None
+
+
 def message_payload(m: Message, users: dict[int, User], reply: Message | None = None, atts=(), reacts=(),
                     votes=(), viewer_id: int | None = None) -> dict:
     from .media import attachment_payload
@@ -236,7 +245,7 @@ def message_payload(m: Message, users: dict[int, User], reply: Message | None = 
         "id": m.id, "chat_id": m.chat_id, "topic_id": m.topic_id, "kind": "deleted" if deleted else m.kind,
         "sender": user_brief(users.get(m.sender_id)), "text": "" if deleted else m.text,
         "reply_to_id": m.reply_to_id, "forward": None if deleted else m.forward,
-        "buttons": None if deleted else m.buttons, "extra": None if deleted else m.extra,
+        "buttons": None if deleted else m.buttons, "extra": None if deleted else _extra_for(m.extra, viewer_id),
         "created_at": m.created_at, "edited_at": m.edited_at,
         "attachments": [] if deleted else [attachment_payload(a) for a in atts],
         "reactions": [] if deleted else reactions_payload(reacts),
@@ -305,6 +314,11 @@ async def broadcast(session: AsyncSession, chat: Chat, topic: Topic | None, msg:
     members = await names(session, await chat_member_ids(session, chat.id))
     payload = (await messages_payload(session, [msg]))[0]
     targets = [uid for uid, u in members.items() if inbox_visible(u, topic, msg)]
+    offer_for = ((msg.extra or {}).get("offer") or {}).get("for")
+    if offer_for in targets:   # автору поручения — с его личным предложением от помощника
+        targets.remove(offer_for)
+        own = (await messages_payload(session, [msg], offer_for))[0]
+        await hub.to_users([offer_for], {"type": event, "message": own})
     await hub.to_users(targets, {"type": event, "message": payload})
 
 

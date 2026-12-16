@@ -311,6 +311,10 @@ async def websocket(ws: WebSocket) -> None:
     hub.connect(user.id, ws)
     if not was_online:
         await hub.to_users(hub.online_users(), {"type": "presence", "user_id": user.id, "online": True})
+        import asyncio
+
+        from .. import reminders
+        asyncio.create_task(reminders.appeared(user.id))   # сработать напоминаниям «когда появится»
     try:
         while True:
             data = json.loads(await ws.receive_text())

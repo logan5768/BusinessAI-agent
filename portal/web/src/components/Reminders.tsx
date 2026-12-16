@@ -74,12 +74,12 @@ function Card({ r }: { r: Reminder }) {
     } catch { /* напоминание уже удалено */ }
   }
 
-  const when = new Date(r.due_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const when = new Date(r.due_at || Date.now()).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   return (
     <div className={`reminder-card ${leaving ? "leaving" : ""} ${counting ? "counting" : "waiting"}`}>
       <span className="reminder-alarm" aria-hidden="true">⏰</span>
       <div className="reminder-body">
-        <div className="reminder-head">Напоминание · {when}</div>
+        <div className="reminder-head">Напоминание{r.author ? ` от ${r.author}` : ""} · {when}</div>
         <div className="reminder-text">{r.text}</div>
         <div className="reminder-actions">
           <button onClick={snooze}>+10 мин</button>

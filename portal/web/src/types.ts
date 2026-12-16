@@ -159,6 +159,8 @@ export interface Device {
 export interface Reminder {
   id: number;
   text: string;
-  due_at: string;
+  due_at: string | null;   // null — «когда появится»
   sent: boolean;
+  on_online?: boolean;
+  author?: string | null;   // поставил коллега (по поручению) — «от кого»
 }

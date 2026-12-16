@@ -31,6 +31,7 @@ class Ctx:
     portal: Portal
     house: House
     connectors: dict = field(default_factory=dict)
+    message_id: int | None = None   # сообщение в группе, о котором речь (подсказка, поручение, слежение)
 
     @property
     def is_admin(self) -> bool:
@@ -50,7 +51,7 @@ class Ctx:
 
     def dump(self) -> str:
         return json.dumps({"level": self.level, "request": self.request, "requester": self.requester,
-                           "chat": self.chat, "topic": self.topic}, ensure_ascii=False)
+                           "chat": self.chat, "topic": self.topic, "message_id": self.message_id}, ensure_ascii=False)
 
 
 def norm(s) -> str:
@@ -289,13 +290,69 @@ async def set_reminder(ctx: Ctx, a: dict) -> str:
     return f"Напоминание №{r['id']} поставлено на {due:%d.%m.%Y %H:%M}. Под ответом будет кнопка «Отменить»."
 
 
+def _who(people: list[dict], key: str, exclude: int | None = None) -> dict:
+    """Сотрудник по тому, как его назвали: «Ира», «Бечина», «Ирина Иванова», номер."""
+    k = norm(key)
+    pool = [e for e in people if e["id"] != exclude]
+    found = [e for e in pool if str(e["id"]) == k or norm(e["name"]) == k] or \
+            [e for e in pool if k and all(w in norm(e["name"]) for w in k.split())]
+    if len(found) != 1:
+        some = ", ".join(e["name"] for e in found[:8]) if found else "никого не нашёл"
+        raise ToolError(f"Не понял, кто такой «{key}» ({some}). Посмотри list_employees и передай номер (id).")
+    return found[0]
+
+
+async def offer_reminder(ctx: Ctx, a: dict) -> str:
+    """Предложить автору сообщения напоминание коллеге (видит только автор, соглашается кнопкой)."""
+    if not ctx.message_id or (ctx.chat or {}).get("kind") != "group":
+        raise ToolError("Предлагать напоминание можно только по сообщению в группе.")
+    people = await ctx.portal.employees()
+    targets = [_who(people, str(x), exclude=ctx.requester["id"]) for x in (a.get("to") or [])][:5]
+    if not targets:
+        raise ToolError("Кому напомнить? Передай одного или нескольких сотрудников в to.")
+    text = " ".join(str(a.get("text") or "").split())
+    if not text:
+        raise ToolError("Нужен текст напоминания — что сделать, коротко, своими словами автора.")
+    on_online = a.get("at") in (None, "", "online")
+    due = None if on_online else _when(a.get("at"), "Время")[0].isoformat()
+    any_of = bool(a.get("any_of")) and len(targets) > 1
+    names = (" или " if any_of else " и ").join(e["name"] for e in targets)
+    when = "когда появится в портале" if on_online else f"в {a.get('at')}"
+    question = str(a.get("question") or f"Напомнить: {names} — {when}?").strip()
+    await ctx.portal.offer(ctx.message_id, question, text, [e["id"] for e in targets], any_of, on_online, due)
+    return f"Предложение автору показано ({names}, {when}). Больше ничего не пиши — ответь ПРОПУСК."
+
+
+async def cancel_linked_reminder(ctx: Ctx, a: dict) -> str:
+    note = " ".join(str(a.get("reason") or "").split())
+    if not note:
+        raise ToolError("Нужна причина — коротко, со ссылкой на сообщение: «Дмитрий написал: уже почистили».")
+    await ctx.portal.cancel_linked(int(a.get("id") or 0), note)
+    return "Снято. Автор получил строчку с кнопкой «Вернуть»."
+
+
+async def change_linked_reminder(ctx: Ctx, a: dict) -> str:
+    note = " ".join(str(a.get("reason") or "").split())
+    if not note:
+        raise ToolError("Нужна причина — что и почему поменял, коротко.")
+    at = a.get("at")
+    on_online = True if at == "online" else None
+    due = _when(at, "Время")[0].isoformat() if at and at != "online" else None
+    await ctx.portal.change_linked(int(a.get("id") or 0), note, text=a.get("text"), due_at=due, on_online=on_online)
+    return "Поменял. Автор получил строчку об этом."
+
+
 async def list_reminders(ctx: Ctx, a: dict) -> str:
     from datetime import datetime
     rows = await ctx.portal.reminders(ctx.requester["id"])
     if not rows:
         return "Напоминаний нет."
-    return "\n".join(f"№{r['id']} — {datetime.fromisoformat(str(r['due_at']).replace('Z', '+00:00')).astimezone():%d.%m.%Y %H:%M}: "
-                     f"{r['text']}" for r in rows)
+    def line(r):
+        when = "когда появится" if not r.get("due_at") else \
+            f"{datetime.fromisoformat(str(r['due_at']).replace('Z', '+00:00')).astimezone():%d.%m.%Y %H:%M}"
+        whom = "" if r.get("user_id") == ctx.requester["id"] else f" (для {r.get('user')})"
+        return f"№{r['id']} — {when}{whom}: {r['text']}"
+    return "\n".join(line(r) for r in rows)
 
 
 async def cancel_reminder(ctx: Ctx, a: dict) -> str:
@@ -416,6 +473,22 @@ BASE: dict[str, Tool] = {
                      "Время — местное.",
                      obj(["text", "at"], text=S,
                          at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ (или ГГГГ-ММ-ДД — тогда в 9:00)"})),
+    "offer_reminder": (offer_reminder, "Сообщение в группе — поручение коллеге «на потом» (когда появится, к сроку): "
+                       "предложить автору поставить напоминание этим людям. Видит только автор, соглашается кнопкой.",
+                       obj(["to", "text"],
+                           to={"type": "array", "items": S, "description": "кому: имена или id из list_employees"},
+                           text={"type": "string", "description": "что сделать — коротко, словами автора, без приветствий"},
+                           any_of={"type": "boolean", "description": "«Ире или Бечиной» — хватит одного, кто появится первым"},
+                           at={"type": "string", "description": "online — когда появится в портале (по умолчанию); "
+                                                                "или ГГГГ-ММ-ДД ЧЧ:ММ"},
+                           question=S)),
+    "cancel_linked_reminder": (cancel_linked_reminder, "Снять напоминание из этого разговора, если по смыслу оно "
+                               "больше не нужно. Автор получит строчку с причиной и кнопкой «Вернуть».",
+                               obj(["id", "reason"], id={"type": "integer"}, reason=S)),
+    "change_linked_reminder": (change_linked_reminder, "Поменять напоминание из этого разговора (текст, время или "
+                               "«когда появится»), если по смыслу так решили.",
+                               obj(["id", "reason"], id={"type": "integer"}, reason=S, text=S,
+                                   at={"type": "string", "description": "online или ГГГГ-ММ-ДД ЧЧ:ММ"})),
     "list_reminders": (list_reminders, "Напоминания автора запроса, которые ещё не пришли.", obj([])),
     "cancel_reminder": (cancel_reminder, "Удалить напоминание по номеру из list_reminders.",
                         obj(["number"], number={"type": "integer"})),

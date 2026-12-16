@@ -140,6 +140,8 @@ class Kot:
             await self.on_button(t)
         elif t["kind"] == "hint":
             await self.on_hint(t)
+        elif t["kind"] == "watch":
+            await self.on_watch(t)
         elif t["kind"] == "file":
             await self.on_file(t)
 
@@ -148,7 +150,7 @@ class Kot:
     def ctx(self, t: dict, request: str | None = None) -> Ctx:
         return Ctx(level=self.info.get("level", 1), request=request or uuid.uuid4().hex, requester=t["requester"],
                    chat=t["chat"], topic=t.get("topic"), portal=self.portal, house=self.house,
-                   connectors=self.connectors)
+                   connectors=self.connectors, message_id=(t.get("message") or {}).get("id"))
 
     @staticmethod
     def place(t: dict) -> tuple[int, int | None]:
@@ -221,6 +223,13 @@ class Kot:
                       f"(до {HINT_SOFT} символов, одним абзацем), со ссылкой, кто и где это сказал (имя, топик; без номеров сообщений и ссылок). Без приветствий и черновиков. "
                       f"Если точного ответа нет, вопрос адресован конкретному человеку, личный или риторический — "
                       f"ответь одним словом: {SKIP}")
+        # поручение коллеге «на потом» — по смыслу решает сам: предложить автору напоминание или промолчать
+        prompt += ("\n\nЕсли это не вопрос, а поручение или просьба к конкретным коллегам на потом (когда кто-то "
+                   "появится, придёт, освободится, к сроку) — найди этих людей (list_employees; «Ира» — Ирина, "
+                   "фамилия — тоже имя) и предложи автору напоминание через offer_reminder: кому, что сделать "
+                   "(коротко, по сути, без приветствий), «или» — any_of, «когда появится» — at=online. "
+                   f"Предложение видит только автор. После этого ответь {SKIP}. Если людей не понять однозначно "
+                   f"или поручение не на потом (уже сделано, общий призыв всем) — просто {SKIP}.")
         ctx = self.ctx(t)
         try:
             out = (await engines.ask(prompt, prompts.system(self.info, ctx), ctx) or "").strip()
@@ -231,6 +240,31 @@ class Kot:
             return
         with suppress(PortalError):
             await self.portal.hint(msg["id"], short_hint(out, 320 if t.get("called") else HINT_SOFT))
+
+    async def on_watch(self, t: dict) -> None:
+        """Новое сообщение в разговоре, где есть открытые напоминания: по смыслу решить — снять, поменять
+        или ничего не делать. Молча: в чат не пишет, автору напоминания строчку присылает портал."""
+        msg = t["message"]
+        text = (msg.get("text") or "").strip()
+        rows = t.get("reminders") or []
+        if not text or not rows:
+            return
+        lst = "\n".join(f"№{r['id']}: для {r.get('user')}"
+                        f"{' (или другому — кто первый появится)' if r.get('group') else ''}, "
+                        f"{'когда появится' if r.get('on_online') else r.get('due_at')}; поставил "
+                        f"{r.get('author') or r.get('user')}: «{r['text']}»" for r in rows)
+        prompt = (f"Новое сообщение от: {prompts.describe(t)}\n\n{text}\n\n"
+                  f"В этом разговоре ждут открытые напоминания:\n{lst}\n\n"
+                  "Реши по смыслу: это сообщение отменяет какое-то напоминание (уже сделали, не нужно, передумали, "
+                  "сделает другой) — сними его через cancel_linked_reminder с короткой причиной словами сообщения; "
+                  "меняет (другое время, другой текст, «лучше завтра») — change_linked_reminder; не касается их или "
+                  "непонятно — ничего не делай. Если сомневаешься — не трогай. При необходимости прочитай "
+                  f"предыдущие сообщения топика (read_messages). В конце ответь {SKIP}.")
+        ctx = self.ctx(t)
+        try:
+            await engines.ask(prompt, prompts.system(self.info, ctx), ctx)
+        except Exception as e:  # noqa: BLE001 — слежение необязательно
+            log.warning("watch failed: %s", e)
 
     async def answer(self, t: dict, answer_id: int, prompt: str, task_id: int) -> None:
         chat_id, topic_id = self.place(t)
@@ -282,6 +316,18 @@ class Kot:
         kind, _, rest = data.partition(":")
         if kind == "undo":
             await self.undo(t, int(rest or 0))
+            return
+        if kind == "restore":   # «Вернуть» под строчкой «Снял напоминание…»
+            try:
+                await self.portal.restore_reminder(int(rest or 0), who["id"])
+            except PortalError as e:
+                await self.portal.edit(msg["id"], clear_buttons=True)
+                if e.status in (403, 404):
+                    return
+                await self.portal.post(chat_id, f"⚠️ Не получилось вернуть: {e.detail}", topic_id)
+                return
+            text = (msg.get("text") or "").replace("↩️ Снял напоминание", "✅ Вернул напоминание", 1)
+            await self.portal.edit(msg["id"], text=text, clear_buttons=True)
             return
         if kind == "draft":
             action, _, sid = rest.partition(":")

@@ -83,12 +83,37 @@ def calls_kot(text: str) -> bool:
     return any(p and p.search(text or "") for p in pats)
 
 
+# Похоже на поручение коллеге «на потом». Это только повод заглянуть: решает по смыслу сам помощник
+# (предложить автору напоминание или промолчать).
+TASK = re.compile(r"попрос|поруч|передай|передайте|скажи|скажите|напомн|пусть\s|нужно|надо\s|сделай|сделайте|"
+                  r"подготов|проверь|проверьте|найди|найдите|почист|когда\s+(появ|прид|верн|будет|освобод)|"
+                  r"до\s+(завтра|пятниц|понедельн|вечера|обеда|конца)", re.IGNORECASE)
+
+
+def looks_like_task(text: str) -> bool:
+    text = (text or "").strip()
+    return len(text) >= 20 and bool(TASK.search(text))
+
+
 def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
-    """Вопрос в обычном топике группы или сообщение, где позвали Кота, — помощник уровня группы
-    может подсказать. Не в топике-помощнике (там он отвечает полностью) и не в приёме документов (это личное)."""
+    """Вопрос в обычном топике группы, поручение коллеге или сообщение, где позвали Кота, — помощник уровня
+    группы может подсказать (или предложить автору напоминание). Не в топике-помощнике (там он отвечает
+    полностью) и не в приёме документов (это личное)."""
     if chat.kind != "group" or topic is None or topic.assistant or topic.inbox_tags or msg.kind != "text":
         return None
-    return chat.level if is_question(msg.text) or calls_kot(msg.text) else None
+    t = msg.text
+    return chat.level if is_question(t) or calls_kot(t) or looks_like_task(t) else None
+
+
+async def watched(session: AsyncSession, chat: Chat, topic: Topic | None, msg: Message) -> list:
+    """Открытые напоминания, выросшие из разговора в этом топике (кроме самого исходного сообщения):
+    новое сообщение здесь помощник прочитает и сам решит, не снять ли их или не поменять."""
+    from .models import Reminder
+    if chat.kind != "group" or topic is None:
+        return []
+    return list((await session.scalars(select(Reminder).where(
+        Reminder.source_chat_id == chat.id, Reminder.source_topic_id == topic.id,
+        Reminder.source_message_id != msg.id, Reminder.sent_at.is_(None), Reminder.cancelled_at.is_(None)))).all())
 
 
 def file_level(chat: Chat, topic: Topic | None) -> int | None:
@@ -120,6 +145,8 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
     hlevel = hint_level(chat, topic, msg)
     if hlevel is not None and await C.assistant_user(session, hlevel) is not None:
         await enqueue(session, hlevel, "hint", {"message_id": msg.id})
+    if chat.kind == "group" and await watched(session, chat, topic, msg)             and await C.assistant_user(session, chat.level) is not None:
+        await enqueue(session, chat.level, "watch", {"message_id": msg.id})
     flevel = file_level(chat, topic)
     if flevel is not None:
         atts = (await session.scalars(select(Attachment.id).where(Attachment.message_id == msg.id))).all()
@@ -183,7 +210,7 @@ def place(chat: Chat, topic: Topic | None) -> dict:
 async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | None:
     """Полные данные задачи. None — задача устарела (сообщение удалено)."""
     p = task.payload
-    if task.kind in ("task", "button", "hint"):
+    if task.kind in ("task", "button", "hint", "watch"):
         msg = await session.get(Message, p["message_id"])
         if msg is None or msg.deleted_at is not None:
             return None
@@ -198,6 +225,12 @@ async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | Non
             out["data"] = p.get("data", "")
         if task.kind == "hint":
             out["called"] = calls_kot(msg.text)   # Кота позвали — он отвечает, а не только подсказывает факты
+            out["task_like"] = looks_like_task(msg.text)
+        if task.kind == "watch":
+            from . import reminders as R
+            out["reminders"] = await R.payloads(session, await watched(session, chat, topic, msg))
+            if not out["reminders"]:
+                return None   # пока ждали, всё уже сработало или снято
         return out
     if task.kind == "file":
         att = await session.get(Attachment, p["attachment_id"])

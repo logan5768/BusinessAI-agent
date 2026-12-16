@@ -95,6 +95,23 @@ class Portal:
     async def cancel_reminder(self, reminder_id: int, user_id: int) -> None:
         await self._call("DELETE", f"/api/worker/reminders/{reminder_id}", params={"user_id": user_id})
 
+    async def offer(self, message_id: int, question: str, text: str, target_ids: list[int], any_of: bool,
+                    on_online: bool, due_at: str | None) -> None:
+        await self._call("POST", "/api/worker/offers", json={
+            "message_id": message_id, "question": question, "text": text, "target_ids": target_ids,
+            "any_of": any_of, "on_online": on_online, "due_at": due_at})
+
+    async def cancel_linked(self, reminder_id: int, note: str) -> None:
+        await self._call("POST", f"/api/worker/reminders/{reminder_id}/cancel", json={"note": note})
+
+    async def change_linked(self, reminder_id: int, note: str, text: str | None = None, due_at: str | None = None,
+                            on_online: bool | None = None) -> None:
+        await self._call("PATCH", f"/api/worker/reminders/{reminder_id}",
+                         json={"note": note, "text": text, "due_at": due_at, "on_online": on_online})
+
+    async def restore_reminder(self, reminder_id: int, requester_id: int) -> None:
+        await self._call("POST", f"/api/worker/reminders/{reminder_id}/restore", json={"requester_id": requester_id})
+
     async def hint(self, message_id: int, text: str) -> None:
         await self._call("POST", "/api/worker/hints", json={"message_id": message_id, "text": text})
 
