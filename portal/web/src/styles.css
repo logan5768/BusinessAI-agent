@@ -704,3 +704,16 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .mic-btn.on { color: var(--danger, #e53935); animation: dictate 1.2s ease-in-out infinite; border-radius: 50%; }
 @keyframes dictate { 0%, 100% { box-shadow: 0 0 0 0 rgba(229,57,53,.35); } 50% { box-shadow: 0 0 0 6px rgba(229,57,53,0); } }
 @media (prefers-reduced-motion: reduce) { .mic-btn.on { animation: none; } }
+
+/* кнопки помощника — тихо: сделанное с ссылкой «Отменить», оценка серыми значками у времени */
+.done-list { margin-top: 8px; display: grid; gap: 3px; }
+.done-line { font-size: 14px; line-height: 1.45; }
+.link-btn { border: 0; background: none; padding: 0 0 0 8px; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.link-btn:hover { text-decoration: underline; }
+.rate { float: right; display: inline-flex; gap: 2px; margin: 3px 2px -4px 0; }
+.rate-btn { width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--text2); opacity: .65; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.rate-btn svg { width: 15px; height: 15px; }
+.rate-btn:hover { opacity: 1; background: rgba(127,127,127,.12); }
+
+/* эмодзи помощника в подписи «Кот ИИ» — такой же, как на его аватаре (системный, не картинкой) */
+.via-emoji { font-size: 14px; line-height: 1; }

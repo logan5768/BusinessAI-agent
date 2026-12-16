@@ -58,10 +58,9 @@ def done_line(kind: str, b: dict) -> str:
 
 
 def undo_button(d) -> dict:
+    """«Отменить» для сделанного: портал рисует строку (line) с тихой ссылкой «Отменить» в конце."""
     b = json.loads(d["body"])
-    label = {"dm": f"Отменить сообщение {b.get('to', '')}", "reminder": "Отменить напоминание",
-             "event": "Убрать событие"}.get(d["kind"], "Отменить")
-    return {"text": f"↩️ {label}".strip(), "data": f"undo:{d['id']}"}
+    return {"text": "Отменить", "data": f"undo:{d['id']}", "line": done_line(d["kind"], b)}
 
 
 def draft_buttons(draft_id: int, kind: str = "") -> list:
@@ -343,12 +342,10 @@ class Kot:
             with suppress(PortalError):
                 await self.portal.delete(answer_id)
             return
-        # сделанное сразу (сообщение коллеге, напоминание, событие) — строками под ответом, у каждого «Отменить»
+        # сделанное сразу (сообщение коллеге, напоминание, событие) — строками под ответом, у каждой «Отменить»;
+        # строку и тихую ссылку рисует портал из кнопки (undo_button.line)
         done = self.house.done_for(request)
-        lines = [done_line(d["kind"], json.loads(d["body"])) for d in done]
         text = (text or "").strip() or ("Готово." if done else "Не получилось сформулировать ответ. Переформулируйте задачу.")
-        if lines:
-            text = f"{text}\n\n" + "\n".join(lines)
         buttons = [[undo_button(d)] for d in done] + answer_buttons(answer_id)
         try:
             await self.portal.edit(answer_id, text=text[:MAX_LEN], buttons=buttons)
@@ -438,7 +435,10 @@ class Kot:
                     raise
             self.house.set_draft(did, status="undone")
         line = done_line(d["kind"], b)
-        text = (msg.get("text") or "").replace(line, f"↩️ Отменено — {line.split(' ', 1)[-1]}", 1)
+        text = msg.get("text") or ""
+        gone = f"↩️ Отменено — {line.split(' ', 1)[-1]}"
+        # в старых ответах строка была в тексте — заменяем; в новых её рисует портал из кнопки — дописываем итог
+        text = text.replace(line, gone, 1) if line in text else f"{text}\n\n{gone}"
         rows = [[x for x in row if x.get("data") != f"undo:{did}"] for row in (msg.get("buttons") or [])]
         await self.portal.edit(msg["id"], text=text, buttons=[r for r in rows if r] or None, clear_buttons=not any(rows))
 

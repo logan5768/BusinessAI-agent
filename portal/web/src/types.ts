@@ -126,6 +126,7 @@ export interface Button {
   text: string;
   data?: string;
   url?: string;
+  line?: string;   // «Отменить» помощника: строка о сделанном, ссылка рисуется в её конце
 }
 
 export interface Message {

@@ -210,7 +210,7 @@ def clean_buttons(buttons) -> list | None:
         return None
     out = []
     for row in buttons[:6]:
-        r = [{k: str(v)[:200] for k, v in b.items() if k in ("text", "data", "url")} for b in row[:4]
+        r = [{k: str(v)[:200] for k, v in b.items() if k in ("text", "data", "url", "line")} for b in row[:4]
              if b.get("text") and (b.get("data") or str(b.get("url", "")).startswith("https://"))]
         if r:
             out.append(r)

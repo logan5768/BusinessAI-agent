@@ -233,11 +233,13 @@ async def test_actions_done_at_once_with_undo(people, make_kot):
     await emp.post(f"/api/chats/{chat}/messages", json={"text": "Фанера: в календарь, Ольге и напомни мне"})
     await drain(kot)
     answer = (await last_messages(emp, chat))[-1]
-    assert answer["text"].startswith("Готово.")
-    assert "📅 14.05.2030 15:00 — Привоз фанеры" in answer["text"] and "✉️ Ольга Владелец: «Фанеру привезли" in answer["text"]
-    assert "⏰ Напомню 14.05 15:00: Проверить фанеру" in answer["text"]
+    assert answer["text"] == "Готово."
+    # сделанное — строками в кнопках «Отменить» (портал рисует строку и тихую ссылку)
     undo = [row[0] for row in answer["buttons"] if row[0]["data"].startswith("undo:")]
-    assert [b["text"] for b in undo] == ["↩️ Убрать событие", "↩️ Отменить сообщение Ольга Владелец", "↩️ Отменить напоминание"]
+    assert all(b["text"] == "Отменить" for b in undo)
+    lines = [b["line"] for b in undo]
+    assert lines[0].startswith("📅 14.05.2030 15:00 — Привоз фанеры") and lines[1].startswith("✉️ Ольга Владелец: «Фанеру привезли")
+    assert lines[2].startswith("⏰ Напомню 14.05 15:00: Проверить фанеру")
 
     # всё уже сделано — без нажатий
     g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)

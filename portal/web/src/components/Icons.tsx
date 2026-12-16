@@ -37,6 +37,8 @@ export const Shield = (p: P) => <S {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c
 export const Logout = (p: P) => <S {...p}><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" /></S>;
 export const Menu = (p: P) => <S {...p}><path d="M4 6h16M4 12h16M4 18h16" /></S>;
 export const More = (p: P) => <S {...p}><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></S>;
+export const ThumbUp = (p: P) => <S {...p}><path d="M7 11v9H4v-9h3zM7 11l4-7a2 2 0 012 2.5L12.3 10H18a2 2 0 012 2.3l-1.2 6A2 2 0 0116.8 20H7" /></S>;
+export const ThumbDown = (p: P) => <S {...p}><path d="M17 13V4h3v9h-3zM17 13l-4 7a2 2 0 01-2-2.5l.7-3.5H6a2 2 0 01-2-2.3l1.2-6A2 2 0 017.2 4H17" /></S>;
 export const Plus = (p: P) => <S {...p}><path d="M12 5v14M5 12h14" /></S>;
 export const Down = (p: P) => <S {...p}><path d="M6 9l6 6 6-6" /></S>;
 export const Poll = (p: P) => <S {...p}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></S>;

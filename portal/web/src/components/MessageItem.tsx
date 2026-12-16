@@ -5,7 +5,7 @@ import { api } from "../api";
 import { useStore } from "../store";
 import type { Attachment, Message } from "../types";
 import { colorFor, duration, fileSize, time } from "../util";
-import { Check, Checks, Download, FileIcon, Pause, Play } from "./Icons";
+import { Check, Checks, Download, FileIcon, Pause, Play, ThumbDown, ThumbUp } from "./Icons";
 import { Emoji, Emojify, onlyEmoji } from "../emoji";
 import { Markdown, plain } from "../markdown";
 import DocViewer, { canPreview } from "./DocViewer";
@@ -268,6 +268,15 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
   const via = (m.extra as { via?: { name: string; level?: number } } | null)?.via;
   const viaEmoji = via ? useStore.getState().company?.assistants?.[String(via.level || 1)]?.emoji : undefined;
 
+  // Кнопки помощника — тихо: сделанное строками с ссылкой «Отменить», оценка — серыми значками у времени.
+  // Остальные (черновики и т. п.) — как обычные кнопки под сообщением.
+  const kotButtons = !!m.sender?.assistant && !deleted;
+  const allButtons = (m.buttons || []).flat();
+  const undos = kotButtons ? allButtons.filter((b) => b.data?.startsWith("undo:")) : [];
+  const rates = kotButtons ? allButtons.filter((b) => /^(ok|bad):/.test(b.data || "")) : [];
+  const quiet = new Set([...undos, ...rates]);
+  const rows = (m.buttons || []).map((r) => r.filter((b) => !quiet.has(b))).filter((r) => r.length);
+
   async function react(emoji: string) {
     try {
       useStore.getState().upsertMessage(await api.post<Message>(`/api/messages/${m.id}/react`, { emoji }));
@@ -305,8 +314,8 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
           </div>
         )}
         {via && !deleted && (
-          <div className="via" title="Текст подготовил ИИ помощник по просьбе отправителя, отправитель подтвердил">
-            <Emoji e={viaEmoji || "🐱"} size={14} /> через {via.name}
+          <div className="via" title={`Отправлено через ${via.name} по просьбе отправителя`}>
+            <span className="via-emoji">{viaEmoji || "🐱"}</span> {via.name}
           </div>
         )}
         {m.forward && !deleted && <div className="fwd">Переслано от {m.forward.from}{m.forward.chat ? ` · ${m.forward.chat}` : ""}</div>}
@@ -328,7 +337,29 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
             {m.kind !== "poll" && m.text && <span className={`text ${jumbo && jumbo <= 3 ? `jumbo${jumbo}` : ""}`}>{jumbo ? <Emojify text={m.text} /> : <Markdown text={m.text} />}</span>}
           </>
         )}
+        {undos.length > 0 && (
+          <div className="done-list">
+            {undos.map((b) => (
+              <div className="done-line" key={b.data}>
+                {b.line && <span><Markdown text={b.line} /></span>}
+                <button className="link-btn" onClick={() => b.data && pressButton(b.data)}>
+                  {b.line ? b.text : b.text.replace(/^↩️\s*/, "")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {mediaOnly ? <Stamp m={m} out={out} read={read} overlay /> : <Stamp m={m} out={out} read={read} />}
+        {rates.length > 0 && (
+          <span className="rate">
+            {rates.map((b) => (
+              <button key={b.data} className="rate-btn" title={b.data?.startsWith("ok:") ? "Полезно" : "Не полезно"}
+                      onClick={() => b.data && pressButton(b.data)}>
+                {b.data?.startsWith("ok:") ? <ThumbUp /> : <ThumbDown />}
+              </button>
+            ))}
+          </span>
+        )}
         {m.reactions.length > 0 && (
           <div className="reactions" style={{ clear: "both" }}>
             {m.reactions.map((r) => (
@@ -338,9 +369,9 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
             ))}
           </div>
         )}
-        {m.buttons && !deleted && (
+        {rows.length > 0 && !deleted && (
           <div className="inline-buttons" style={{ clear: "both" }}>
-            {m.buttons.map((row, i) => (
+            {rows.map((row, i) => (
               <div className="ib-row" key={i}>
                 {row.map((b, j) => b.url
                   ? <a key={j} href={b.url} target="_blank" rel="noreferrer noopener">{b.text}</a>
