@@ -329,4 +329,5 @@ class Reminder(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     due_at: Mapped[datetime] = mapped_column(TZDateTime(), index=True)
     sent_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    seen_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # сотрудник увидел карточку в портале
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

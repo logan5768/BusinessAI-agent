@@ -328,3 +328,16 @@ async def test_dm_and_reminders_on_behalf(owner, make_client, kot):
         assert await reminders.fire_due(s) == 0
     assistant = next(c for c in (await a.get("/api/chats")).json() if c["kind"] == "assistant")
     assert assistant["last_message"]["text"] == "⏰ Напоминание: Позвонить поставщику" and assistant["unread"] == 1
+
+    # карточка в портале: пока не увидел — она в «свежих»; «+10 мин» — придёт снова; «Готово» — больше не показывать
+    assert [x["id"] for x in (await a.get("/api/reminders/fresh")).json()] == [rid]
+    assert (await b.post(f"/api/reminders/{rid}/seen")).status_code == 404
+    r = await a.post(f"/api/reminders/{rid}/snooze", json={"minutes": 10})
+    assert r.status_code == 200 and not r.json()["sent"]
+    assert (await a.get("/api/reminders/fresh")).json() == []
+    async with db.Session() as s:
+        (await s.get(Reminder, rid)).due_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await s.commit()
+        assert await reminders.fire_due(s) == 1
+    assert (await a.post(f"/api/reminders/{rid}/seen")).status_code == 200
+    assert (await a.get("/api/reminders/fresh")).json() == []

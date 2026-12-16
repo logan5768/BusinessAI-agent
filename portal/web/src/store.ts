@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { api, qs } from "./api";
-import type { ChatDetail, ChatSummary, Company, Me, Message } from "./types";
+import type { ChatDetail, ChatSummary, Company, Me, Message, Reminder } from "./types";
 
 export const key = (chatId: number, topicId: number | null | undefined) => `${chatId}:${topicId || 0}`;
 
@@ -24,6 +24,7 @@ interface State {
   online: Record<number, boolean>;
   reactions: string[];
   loginCode: { code: string; ip: string; user_agent: string } | null;
+  reminders: Reminder[];   // пришедшие напоминания — карточкой поверх портала
 
   loadMe(): Promise<void>;
   loadChats(): Promise<void>;
@@ -51,6 +52,7 @@ export const useStore = create<State>((set, get) => ({
   online: {},
   reactions: [],
   loginCode: null,
+  reminders: [],
 
   async loadMe() {
     const [company, me] = await Promise.all([
@@ -165,6 +167,9 @@ export const useStore = create<State>((set, get) => ({
       get().loadChats().catch(() => {});
       const id = ev.chat_id as number;
       if (get().details[id]) get().loadChat(id).catch(() => {});
+    } else if (type === "reminder") {
+      const r = ev.reminder as Reminder;
+      set((s) => ({ reminders: [...s.reminders.filter((x) => x.id !== r.id), r] }));
     } else if (type === "login_code") {
       set({ loginCode: ev as unknown as State["loginCode"] });
     }

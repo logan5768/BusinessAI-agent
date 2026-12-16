@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import chats as C
 from . import db
+from .hub import hub
 from .models import Reminder, User, now
 
 log = logging.getLogger("reminders")
@@ -44,6 +45,37 @@ def payload(r: Reminder) -> dict:
     return {"id": r.id, "text": r.text, "due_at": r.due_at, "sent": r.sent_at is not None}
 
 
+async def fresh(session: AsyncSession, user: User) -> list[Reminder]:
+    """Пришедшие за последние сутки, но ещё не увиденные в портале — карточка покажется, когда сотрудник
+    откроет портал. Старые не всплывают: они остались сообщениями в чате с помощником."""
+    from datetime import timedelta
+    return list((await session.scalars(select(Reminder).where(
+        Reminder.user_id == user.id, Reminder.sent_at >= now() - timedelta(days=1), Reminder.seen_at.is_(None))
+        .order_by(Reminder.due_at))).all())
+
+
+async def own(session: AsyncSession, user: User, reminder_id: int) -> Reminder:
+    r = await session.get(Reminder, reminder_id)
+    if r is None or r.user_id != user.id:
+        raise HTTPException(404, "Нет такого напоминания")
+    return r
+
+
+async def seen(session: AsyncSession, user: User, reminder_id: int) -> None:
+    r = await own(session, user, reminder_id)
+    r.seen_at = r.seen_at or now()
+    await session.commit()
+
+
+async def snooze(session: AsyncSession, user: User, reminder_id: int, minutes: int) -> Reminder:
+    """«+10 мин»: то же напоминание придёт ещё раз."""
+    from datetime import timedelta
+    r = await own(session, user, reminder_id)
+    r.due_at, r.sent_at, r.seen_at = now() + timedelta(minutes=max(1, min(minutes, 24 * 60))), None, None
+    await session.commit()
+    return r
+
+
 async def fire_due(session: AsyncSession) -> int:
     """Отправить наступившие напоминания. Возвращает, сколько отправлено."""
     due = (await session.scalars(select(Reminder).where(Reminder.sent_at.is_(None), Reminder.due_at <= now())
@@ -57,7 +89,10 @@ async def fire_due(session: AsyncSession) -> int:
         await session.commit()
         if chat is None or bot is None:
             continue
-        await C.send_message(session, bot, chat, None, text=f"⏰ Напоминание: {r.text}", check=False)   # с push
+        await C.send_message(session, bot, chat, None, text=f"⏰ Напоминание: {r.text}", check=False,   # с push
+                             extra={"reminder": r.id})
+        # карточка поверх портала — где бы сотрудник сейчас ни был
+        await hub.to_users([r.user_id], {"type": "reminder", "reminder": payload(r)})
         sent += 1
     return sent
 

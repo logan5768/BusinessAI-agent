@@ -642,3 +642,30 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
   background-size: 72px 9px; animation: festive-lights 2.8s ease-in-out infinite alternate; }
 @keyframes festive-lights { from { opacity: 0.7; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :root[data-festive] .main::before, :root[data-festive] .header::after { animation: none; } }
+
+/* напоминание поверх портала: не блокирует работу; на компьютере — снизу справа, на телефоне — сверху */
+.reminders { position: fixed; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.reminders.wide { right: 18px; bottom: 84px; width: 340px; }   /* над полем ввода и кнопкой микрофона */
+.reminders.narrow { left: 8px; right: 8px; top: calc(8px + env(safe-area-inset-top)); }
+.reminder-more { pointer-events: auto; align-self: flex-end; font-size: 12px; color: var(--text2); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 2px 9px; }
+.reminder-card { pointer-events: auto; position: relative; overflow: hidden; display: flex; gap: 10px; align-items: flex-start;
+  background: var(--bg); border: 1px solid #f09595; border-radius: 14px; padding: 10px 12px; box-shadow: var(--shadow);
+  animation: reminder-in .35s cubic-bezier(.2, .8, .2, 1) both; }
+.reminders.narrow .reminder-card { animation-name: reminder-down; }
+.reminder-card.leaving { animation: reminder-out .25s ease forwards; }
+.reminder-alarm { font-size: 26px; line-height: 1; transform-origin: 50% 20%; }
+.reminder-card.waiting .reminder-alarm { animation: reminder-ring 2.2s ease-in-out infinite; }
+.reminder-body { flex: 1; min-width: 0; }
+.reminder-head { color: #d93a39; font-size: 12.5px; font-weight: 600; }
+.reminder-text { font-size: 14.5px; margin-top: 1px; overflow-wrap: anywhere; }
+.reminder-actions { display: flex; gap: 6px; margin-top: 7px; }
+.reminder-actions button { border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 8px; padding: 3px 10px; font-size: 13px; cursor: pointer; }
+.reminder-actions button:hover { background: var(--bg-hover); }
+.reminder-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f09595; transform-origin: left; animation: reminder-timer linear forwards; }
+@keyframes reminder-in { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@keyframes reminder-down { from { opacity: 0; transform: translateY(-24px); } }
+@keyframes reminder-out { to { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes reminder-timer { to { transform: scaleX(0); } }
+@keyframes reminder-ring { 0%, 60%, 100% { transform: rotate(0); } 64% { transform: rotate(-16deg); } 68% { transform: rotate(14deg); }
+  72% { transform: rotate(-12deg); } 76% { transform: rotate(10deg); } 80% { transform: rotate(-6deg); } 84% { transform: rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) { .reminder-card, .reminder-card.waiting .reminder-alarm { animation: none; } }

@@ -155,3 +155,10 @@ export interface Device {
   last_seen_at: string;
   current?: boolean;
 }
+
+export interface Reminder {
+  id: number;
+  text: string;
+  due_at: string;
+  sent: boolean;
+}

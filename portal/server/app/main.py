@@ -12,7 +12,7 @@ from .routers import admin, auth
 from .routers import calendar as calendar_router
 from .routers import demo as demo_router
 from .routers import chats as chats_router
-from .routers import features, notify, worker
+from .routers import features, notify, reminders as reminders_router, worker
 from .settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -71,6 +71,7 @@ app.include_router(chats_router.router)
 app.include_router(features.router)
 app.include_router(notify.router)
 app.include_router(worker.router)
+app.include_router(reminders_router.router)
 app.include_router(demo_router.router)
 app.include_router(calendar_router.router)
 

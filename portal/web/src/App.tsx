@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import ChatView from "./components/ChatView";
+import Reminders from "./components/Reminders";
 import Sidebar from "./components/Sidebar";
 import { Spinner, Asks, Toasts } from "./components/ui";
 import Admin from "./pages/Admin";
@@ -40,6 +41,7 @@ function Shell() {
           <Route path="*" element={<div className="empty-main"><span>Выберите чат</span></div>} />
         </Routes>
       </main>
+      <Reminders />
     </div>
   );
 }

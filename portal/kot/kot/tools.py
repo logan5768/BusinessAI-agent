@@ -279,6 +279,10 @@ async def set_reminder(ctx: Ctx, a: dict) -> str:
     due, day = _when(a.get("at"), "Время")
     if day:
         due = due.replace(hour=9)
+    from datetime import datetime, timedelta
+    now = datetime.now().astimezone()
+    if now - timedelta(minutes=3) < due <= now:   # «через минуту» с точностью до минуты попало в прошлое
+        due = now + timedelta(minutes=1)
     r = await ctx.portal.add_reminder(ctx.requester["id"], text, due.isoformat())
     ctx.house.add_done(ctx.request, "reminder", {"reminder_id": r["id"], "text": text, "when": f"{due:%d.%m %H:%M}"},
                        ctx.requester["id"])
