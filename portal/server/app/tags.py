@@ -192,7 +192,8 @@ async def delete(session: AsyncSession, name: str) -> None:
     await refresh(session)
 
 
-async def ensure_department(session: AsyncSession, title: str) -> None:
-    """Топик создан как топик отдела — у него должен быть тег с таким же названием."""
+async def ensure_department(session: AsyncSession, title: str, special_: bool = False) -> None:
+    """Топик создан как топик отдела — у него должен быть тег с таким же названием.
+    Топик отдела в группе второго уровня — тег второго уровня: взять его можно только по QR второго уровня."""
     if department_color(title) is None:
-        await create(session, title)
+        await create(session, title, special_=special_)

@@ -303,7 +303,7 @@ function Groups() {
           <div className="kv"><button className="btn flat" onClick={() => setEditing({ group: g, topic: {} })}>+ Топик</button></div>
         </div>
       ))}
-      {editing && <TopicEditor groupId={editing.group.id} topic={editing.topic} onClose={() => setEditing(null)}
+      {editing && <TopicEditor groupId={editing.group.id} level={editing.group.level} topic={editing.topic} onClose={() => setEditing(null)}
                                onDone={() => { setEditing(null); load(); }} />}
       {editGroup && <GroupEditor group={editGroup} onClose={() => setEditGroup(null)} onDone={() => { setEditGroup(null); load(); }} />}
       {newGroup && (

@@ -89,3 +89,24 @@ def test_missing_columns_are_added(tmp_path):
     assert "icon" in cols
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT title, icon FROM chats").fetchone() == ("Старая", None)
+
+
+async def test_department_topic_in_level2_group(owner, make_client):
+    from .conftest import register
+    from .test_auth import group_qr
+    g2 = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 2)
+    r = await owner.post(f"/api/admin/groups/{g2['id']}/topics", json={"title": "Приём на работу", "department": True})
+    assert r.status_code == 200 and r.json()["dept"] is not None
+    tag = next(t for t in (await owner.get("/api/company")).json()["tags"] if t["name"] == "Приём на работу")
+    assert tag["special"] and tag["level"] == 2
+
+    # по общему QR такой тег не выбрать, по QR второго уровня — можно
+    t1, t2 = await group_qr(owner), await group_qr(owner, level=2)
+    assert "Приём на работу" not in (await make_client().get(f"/api/join/{t1}")).json()["departments"]
+    assert "Приём на работу" in (await make_client().get(f"/api/join/{t2}")).json()["departments"]
+    hr = make_client("hr")
+    me = await register(hr, t2, "Ольга", "Кадрова", "Приём на работу")
+    assert me["department"] == "Приём на работу"
+    emp = make_client("emp")
+    await register(emp, t1, "Иван", "Петров", "Склад")
+    assert (await emp.patch("/api/me", json={"department": "Приём на работу"})).status_code == 403

@@ -59,8 +59,8 @@ function EmojiTitle({ icon, title, onIcon, onTitle, placeholder }: {
 }
 
 /** Создание и правка топика (администратор). Сохраняет сам; onDone — после сохранения или удаления. */
-export function TopicEditor({ groupId, topic, onDone, onClose }: {
-  groupId: number; topic: TopicFields; onDone: () => void; onClose: () => void;
+export function TopicEditor({ groupId, topic, onDone, onClose, level = 1 }: {
+  groupId: number; topic: TopicFields; onDone: () => void; onClose: () => void; level?: number;
 }) {
   const company = useStore((s) => s.company);
   const tags = (company?.departments || []);
@@ -98,7 +98,8 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
       <EmojiTitle icon={t.icon || ""} title={t.title || ""} onIcon={(icon) => setT({ ...t, icon })} onTitle={(title) => setT({ ...t, title })} />
       {!t.id || t.dept == null ? (
         <div className="kv" style={{ padding: "12px 0 0" }}>
-          <div className="body">Топик отдела<small>цветной шарик и тег с таким же названием — сотрудники выбирают его себе</small></div>
+          <div className="body">Топик отдела<small>{level > 1 ? "цветной шарик и тег второго уровня с таким же названием — его выбирают себе, войдя по QR второго уровня"
+            : "цветной шарик и тег с таким же названием — сотрудники выбирают его себе"}</small></div>
           <Toggle on={!!t.department} onChange={(v) => setT({ ...t, department: v })} />
         </div>
       ) : <p className="hint">Топик отдела: тег «{t.title}». Название меняется вместе с тегом.</p>}

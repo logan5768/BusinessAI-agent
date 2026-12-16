@@ -204,7 +204,7 @@ function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; a
           )}
         </Menu>
       )}
-      {editTopic && <TopicEditor groupId={chat.id} topic={editTopic} onClose={() => setEditTopic(null)}
+      {editTopic && <TopicEditor groupId={chat.id} level={chat.level} topic={editTopic} onClose={() => setEditTopic(null)}
                                  onDone={() => { setEditTopic(null); reload(); }} />}
       {editGroup && <GroupEditor group={chat} onClose={() => setEditGroup(false)} onDone={() => { setEditGroup(false); reload(); }} />}
     </>

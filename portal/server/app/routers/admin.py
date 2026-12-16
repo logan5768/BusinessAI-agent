@@ -242,13 +242,12 @@ class TopicForm(BaseModel):
 async def new_topic(chat_id: int, form: TopicForm, admin: User = Depends(require_admin),
                     session: AsyncSession = Depends(get_session)) -> dict:
     chat = await managed_group(session, admin, chat_id)
-    if form.department and chat.level > 1:
-        raise HTTPException(422, "Топики отделов — в группе для всех сотрудников")
     t = await chats.create_topic(session, chat, form.title or "", write_tags=form.write_tags or [],
                                  inbox_tags=form.inbox_tags or [], assistant=bool(form.assistant), loud=bool(form.loud),
                                  icon=None if form.department else form.icon)
     if form.department:
-        await tags.ensure_department(session, t.title)
+        await tags.ensure_department(session, t.title, special_=chat.level > 1)
+        await _tags_changed(session)
         await chats.notify_structure(session, chat)
     return chats.topic_payload(t)
 
@@ -282,8 +281,9 @@ async def patch_topic(topic_id: int, form: TopicForm, admin: User = Depends(requ
         await tags.update(session, tag, name=changes["title"])   # тег отдела — вместе с топиком
         await session.refresh(t)
     t = await chats.update_topic(session, t, **changes)
-    if dept and chat.level <= 1:
-        await tags.ensure_department(session, t.title)
+    if dept:
+        await tags.ensure_department(session, t.title, special_=chat.level > 1)
+        await _tags_changed(session)
         await chats.notify_structure(session, chat)
     return chats.topic_payload(t)
 
