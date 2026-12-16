@@ -13,7 +13,7 @@ async def test_demo_seed_and_login(make_client, monkeypatch):
     async with db.Session() as s:
         assert await demo.seed_demo(s)
         assert not await demo.seed_demo(s)             # второй раз ничего не делает
-        assert await s.scalar(select(func.count()).select_from(User).where(User.assistant_level.is_(None))) == 6
+        assert await s.scalar(select(func.count()).select_from(User).where(User.assistant_level.is_(None))) == 30
         assert await s.scalar(select(func.count()).select_from(Message)) > 40
         assert await s.scalar(select(func.count()).select_from(PollVote)) > 0
         assert await s.scalar(select(func.count()).select_from(Reaction)) > 0

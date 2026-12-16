@@ -3,3 +3,6 @@ python-dotenv==1.2.4
 PyYAML==6.0.2
 pypdf==7.4.0
 cryptography==51.0.1
+openpyxl==3.1.5
+python-docx==1.2.0
+fpdf2==2.8.4

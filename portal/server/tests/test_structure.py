@@ -158,3 +158,15 @@ async def test_owner_deletes_group(owner, make_client):
     # группу из настроек компании удалить нельзя — она вернётся при запуске
     g = await main_group(a)
     assert (await owner.delete(f"/api/admin/groups/{g['id']}")).status_code == 403
+
+
+async def test_phone_visible_to_level2_and_admins(owner, make_client):
+    (a, ma), (b, mb), _ = await people(owner, make_client)
+    assert (await a.patch("/api/me", json={"phone": "+7 900 111-22-33"})).json()["phone"] == "+7 900 111-22-33"
+    assert (await a.patch("/api/me", json={"phone": "звоните"})).status_code == 422
+    seen_by_owner = {u["id"]: u for u in (await owner.get("/api/users")).json()}
+    assert seen_by_owner[ma["id"]]["phone"] == "+7 900 111-22-33"
+    plain = {u["id"]: u for u in (await b.get("/api/users")).json()}
+    if mb["level"] < 2 and mb["role"] == "member":
+        assert "phone" not in plain[ma["id"]]
+    assert (await a.patch("/api/me", json={"phone": ""})).json()["phone"] is None

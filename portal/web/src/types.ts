@@ -4,6 +4,7 @@ export interface Me {
   last_name: string;
   full_name: string;
   department: string | null;
+  phone?: string | null;
   tags: string[];
   level: number;
   role: "owner" | "admin" | "member";
@@ -39,6 +40,7 @@ export interface UserBrief {
   assistant_level?: number | null;
   online: boolean;
   last_seen_at?: string | null;
+  phone?: string | null;   // только тем, кому положено видеть (второй уровень, админы)
 }
 
 export type ChatKind = "group" | "dm" | "assistant" | "service";

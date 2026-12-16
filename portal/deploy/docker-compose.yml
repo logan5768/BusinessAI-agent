@@ -6,6 +6,9 @@ name: portal
 
 services:
   db:
+    container_name: portal-db
+    labels:
+      description: "Портал: база данных (Postgres)"
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -20,6 +23,9 @@ services:
       retries: 20
 
   server:
+    container_name: portal-server
+    labels:
+      description: "Портал: сервер и сайт"
     build:
       context: ..
       dockerfile: server/Dockerfile
@@ -39,6 +45,9 @@ services:
         condition: service_healthy
 
   caddy:
+    container_name: portal-caddy
+    labels:
+      description: "Портал: HTTPS (Caddy)"
     image: caddy:2-alpine
     restart: unless-stopped
     env_file: .env
@@ -53,6 +62,9 @@ services:
 
   # Два помощника — два контейнера. Каждому подключён только его домик и только его ключи.
   kot1:
+    container_name: portal-kot-level1
+    labels:
+      description: "Портал: ИИ помощник, первый уровень доступа"
     build:
       context: ../kot
       args:
@@ -68,6 +80,9 @@ services:
       - server
 
   kot2:
+    container_name: portal-kot-level2
+    labels:
+      description: "Портал: ИИ помощник, второй уровень доступа"
     build:
       context: ../kot
       args:

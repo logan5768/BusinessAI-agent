@@ -129,8 +129,9 @@ async def search_messages(ctx: Ctx, a: dict) -> str:
 
 async def list_employees(ctx: Ctx, a: dict) -> str:
     rows = await ctx.portal.employees()
+    # телефон портал отдаёт только помощнику второго уровня
     return "\n".join(f"{u['name']} — {u['department'] or 'без отдела'}" + (f" ({', '.join(u['tags'])})" if u["tags"] else "")
-                     for u in rows) or "Сотрудников нет."
+                     + (f", тел. {u['phone']}" if u.get("phone") else "") for u in rows) or "Сотрудников нет."
 
 
 async def search_files(ctx: Ctx, a: dict) -> str:
@@ -239,6 +240,23 @@ async def search_archive(ctx: Ctx, a: dict) -> str:
     if not rows:
         return "В архиве сводок ничего не нашлось. Попробуй другие слова или search_messages."
     return "\n\n".join(f"{r['day']} · {r['place']}:\n{r['text']}" for r in rows)
+
+
+async def make_document(ctx: Ctx, a: dict) -> str:
+    """Сделать документ (таблица xlsx, документ docx, PDF) и прислать его файлом в этот же чат."""
+    from . import documents
+    fmt = str(a.get("format") or "xlsx").lower()
+    try:
+        data, mime = documents.make(fmt, a.get("title") or "", a.get("paragraphs"), a.get("table"))
+    except documents.DocError as e:
+        raise ToolError(str(e)) from None
+    name = documents.filename(a.get("filename") or a.get("title") or "", fmt)
+    in_group = (ctx.chat or {}).get("kind") == "group"
+    await ctx.portal.send_file(ctx.chat["id"], (ctx.topic or {}).get("id"), name, data, mime,
+                               text=" ".join(str(a.get("caption") or "").split())[:500],
+                               reply_to_id=ctx.message_id if in_group else None)
+    return (f"Файл «{name}» отправлен в чат. Не пересказывай его содержимое целиком — "
+            "одной фразой скажи, что в нём.")
 
 
 async def read_skill(ctx: Ctx, a: dict) -> str:
@@ -518,6 +536,14 @@ BASE: dict[str, Tool] = {
     "read_digest": (read_digest, "Сводки по топикам за последние дни (что решили, кто за что взялся, что открыто). "
                     "Смотри сначала сюда, потом — в переписку за подробностями.",
                     obj([], group=GROUP, topic=TOPIC, days={"type": "integer"})),
+    "make_document": (make_document, "Сделать документ и прислать файлом в этот чат: таблица (xlsx), документ "
+                      "(docx) или PDF. Списки, отчёты, сводки — когда просят «файлом», «документом», «таблицей», "
+                      "«в Excel/Word/PDF». table — строки таблицы, первая строка — шапка; paragraphs — абзацы текста.",
+                      obj(["format"], format={"type": "string", "enum": ["xlsx", "docx", "pdf"]}, title=S,
+                          filename={"type": "string", "description": "имя файла без расширения"},
+                          paragraphs={"type": "array", "items": S},
+                          table={"type": "array", "items": {"type": "array", "items": S}},
+                          caption={"type": "string", "description": "подпись к файлу (необязательно)"})),
     "search_archive": (search_archive, "Архив сводок по топикам за всё время (старше недели — только здесь): что "
                        "обсуждали, решали, кто за что брался. Поиск по словам.", obj(["query"], query=S)),
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),

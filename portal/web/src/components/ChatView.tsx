@@ -487,7 +487,7 @@ function Conversation({ chat, topic, forum }: { chat: ChatDetail; topic: Topic |
   const peer = chat.peer && "id" in chat.peer ? chat.peer : null;
   const subtitle = nowTyping.length
     ? `${nowTyping.map((t) => t.name.split(" ")[0]).join(", ")} печатает…`
-    : chat.kind === "dm" && peer ? lastSeen(peer.last_seen_at, online[peer.id] ?? peer.online)
+    : chat.kind === "dm" && peer ? lastSeen(peer.last_seen_at, online[peer.id] ?? peer.online) + (peer.phone ? ` · ${peer.phone}` : "")
     : chat.kind === "group" ? `${chat.title} · ${plural(chat.members, ["участник", "участника", "участников"])}`
     : chat.kind === "assistant" ? "ИИ помощник" : "";
   const pushOn = topic ? topic.push : chat.push !== false;

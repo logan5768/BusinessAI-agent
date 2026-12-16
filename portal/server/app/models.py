@@ -36,6 +36,7 @@ class User(Base):
     first_name: Mapped[str] = mapped_column(String(40))
     last_name: Mapped[str] = mapped_column(String(40))
     department: Mapped[str | None] = mapped_column(String(32))   # тег сотрудника — один
+    phone: Mapped[str | None] = mapped_column(String(32))        # рабочий телефон — видят второй уровень и админы
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)   # устарело: раньше теги складывались
     level: Mapped[int] = mapped_column(Integer, default=1)       # уровень доступа: 1 или 2
     role: Mapped[str] = mapped_column(String(16), default="member")  # owner | admin | member

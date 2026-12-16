@@ -28,7 +28,8 @@ async def chat_title(session: AsyncSession, user: User, chat: Chat) -> tuple[str
     if chat.kind == "dm":
         other_id = next((uid for uid in await C.chat_member_ids(session, chat.id) if uid != user.id), None)
         other = await session.get(User, other_id) if other_id else None
-        return (other.full_name if other else "Удалённый сотрудник"), C.user_brief(other)
+        brief = C.user_brief(other)
+        return (other.full_name if other else "Удалённый сотрудник"), (brief | C.phone_for(user, other) if brief else brief)
     if chat.kind == "assistant":
         level = chat.level
         a = company.assistants.get(level)
@@ -259,7 +260,7 @@ async def mark_read(chat_id: int, form: ReadForm, user: User = Depends(current_u
 async def directory(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)) -> list:
     rows = (await session.scalars(select(User).where(User.blocked.is_(False), User.assistant_level.is_(None),
                                                      User.id != user.id).order_by(User.last_name))).all()
-    return [C.user_brief(u) | {"last_seen_at": u.last_seen_at} for u in rows]
+    return [C.user_brief(u) | {"last_seen_at": u.last_seen_at} | C.phone_for(user, u) for u in rows]
 
 
 @router.post("/dm/{user_id}")

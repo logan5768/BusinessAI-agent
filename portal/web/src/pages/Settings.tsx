@@ -92,7 +92,7 @@ export default function SettingsPage() {
     else loadDevices();
   }
 
-  async function saveMe(body: { department?: string }) {
+  async function saveMe(body: { department?: string; phone?: string }) {
     try {
       const m = await api.patch<typeof me>("/api/me", body);
       useStore.setState({ me: { ...me, ...m } });
@@ -130,6 +130,13 @@ export default function SettingsPage() {
             <div className="kv">
               <div className="body">Тег<small>Один тег: отдел или должность. Топик отдела — с цветным шариком того же цвета</small></div>
               <TagPicker value={me.department} onPick={(name) => saveMe({ department: name })} />
+            </div>
+            <div className="kv">
+              <div className="body">Рабочий телефон<small>Видят коллеги второго уровня доступа и администраторы</small></div>
+              <input className="input" style={{ width: 170 }} inputMode="tel" placeholder="+7 900 123-45-67"
+                     defaultValue={me.phone || ""} maxLength={24}
+                     onBlur={(e) => { const v = e.target.value.trim(); if (v !== (me.phone || "")) saveMe({ phone: v }); }}
+                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
             </div>
           </div>
 

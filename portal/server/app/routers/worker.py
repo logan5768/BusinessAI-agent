@@ -7,7 +7,7 @@ import hmac
 from datetime import datetime
 from dataclasses import dataclass
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, select
@@ -165,7 +165,7 @@ async def employees(w: Worker = Depends(worker), session: AsyncSession = Depends
     rows = (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False))
                                   .order_by(User.department, User.last_name))).all()
     return [{"id": u.id, "name": u.full_name, "department": u.department, "tags": u.tags,
-             **({"level": u.level, "role": u.role} if w.level >= 2 else {})} for u in rows]
+             **({"level": u.level, "role": u.role, "phone": u.phone} if w.level >= 2 else {})} for u in rows]
 
 
 # --- файлы ------------------------------------------------------------------------------------
@@ -195,6 +195,23 @@ async def writable(session: AsyncSession, w: Worker, chat_id: int, topic_id: int
     if not A.group_readable(w.level, chat, topic):
         raise HTTPException(404, "Нет такого чата")
     return chat, topic
+
+
+@router.post("/media")
+async def post_media(file: UploadFile = File(...), chat_id: int = Form(...), topic_id: int | None = Form(None),
+                     reply_to_id: int | None = Form(None), text: str = Form(""),
+                     w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Помощник присылает файл (документ, который он сделал по просьбе) — туда же, где может писать."""
+    from .. import media
+    chat, topic = await writable(session, w, chat_id, topic_id)
+    att = await media.accept(file, await C.storage_level(session, chat), w.user.id)
+    try:
+        msg = await C.send_message(session, w.user, chat, topic, text=text[:C.MAX_TEXT], kind="media",
+                                   reply_to_id=reply_to_id, attachments=[att], check=False)
+    except BaseException:
+        storage.delete(att.level, att.key)
+        raise
+    return {"id": msg.id}
 
 
 class Post(BaseModel):

@@ -65,7 +65,7 @@ def log_event(session: AsyncSession, event: str, request: Request, user: User | 
 def me_payload(user: User, device: Device | None = None) -> dict:
     return {
         "id": user.id, "first_name": user.first_name, "last_name": user.last_name, "full_name": user.full_name,
-        "department": user.department, "tags": user.tags, "level": user.level, "role": user.role, "admin": user.is_admin,
+        "department": user.department, "phone": user.phone, "tags": user.tags, "level": user.level, "role": user.role, "admin": user.is_admin,
         "device_id": device.id if device else None,
     }
 
@@ -231,6 +231,7 @@ async def me(device: Device = Depends(current_device)) -> dict:
 
 class MePatch(BaseModel):
     department: str | None = None    # свой тег — один
+    phone: str | None = None         # рабочий телефон; "" — убрать
 
 
 @router.patch("/me")
@@ -243,6 +244,11 @@ async def patch_me(form: MePatch, request: Request, device: Device = Depends(cur
     if form.department is not None:
         tags.check_take(form.department, user.level, user.role)
         user.department, user.tags = form.department, []
+    if form.phone is not None:
+        phone = " ".join(form.phone.split())
+        if phone and not re.fullmatch(r"\+?[\d\s()\-]{5,24}", phone):
+            raise HTTPException(422, "Телефон: только цифры, пробелы, скобки, дефис и «+» в начале")
+        user.phone = phone or None
     await session.commit()
     return me_payload(user, device)
 

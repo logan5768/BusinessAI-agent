@@ -124,7 +124,7 @@ function Directory({ onClose }: { onClose: () => void }) {
             <Avatar id={u.id} name={u.name} size={44} online={u.online} />
             <div className="body">
               <div className="name">{u.name}</div>
-              <div className="sub"><UserTags department={u.department} tags={u.tags} small /></div>
+              <div className="sub"><UserTags department={u.department} tags={u.tags} small />{u.phone && <span className="phone"> {u.phone}</span>}</div>
             </div>
           </div>
         ))}

@@ -368,3 +368,22 @@ async def test_follow_up_continues_conversation(people, make_kot):
     msgs = await last_messages(emp, chat["id"], topic)
     reply = [m for m in msgs if m["sender"]["assistant"] and (m.get("reply_to") or {}).get("id") == q2["id"]]
     assert reply and reply[0]["text"].startswith("Готово: список документом.")
+
+
+async def test_make_document_sends_file(people, make_kot):
+    (_, _), (emp, me) = people
+    kot = make_kot(1)
+
+    async def plan(prompt, ctx):
+        for fmt in ("xlsx", "docx", "pdf"):
+            out, err = await call(ctx, "make_document", {
+                "format": fmt, "title": "Сотрудники", "filename": "Сотрудники",
+                "table": [["ФИО", "Отдел"], ["Анна Соколова", "Руководитель"]]})
+            assert not err, out
+        return "Готово: список в трёх форматах."
+    engines.override = Script(plan)
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "список сотрудников файлом"})
+    await drain(kot)
+    files = [a["filename"] for m in await last_messages(emp, chat) for a in m.get("attachments") or []]
+    assert {"Сотрудники.xlsx", "Сотрудники.docx", "Сотрудники.pdf"} <= set(files)

@@ -196,6 +196,13 @@ async def names(session: AsyncSession, ids) -> dict[int, User]:
     return {u.id: u for u in (await session.scalars(select(User).where(User.id.in_(ids)))).all()}
 
 
+def phone_for(viewer: User, u: User | None) -> dict:
+    """Телефон сотрудника — личные данные: видят сам сотрудник, второй уровень доступа и администраторы."""
+    if u is None or not u.phone:
+        return {}
+    return {"phone": u.phone} if viewer.id == u.id or viewer.level >= 2 or viewer.is_admin else {}
+
+
 def user_brief(u: User | None) -> dict | None:
     if u is None:
         return None

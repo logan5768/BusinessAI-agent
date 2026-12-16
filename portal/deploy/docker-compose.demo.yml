@@ -10,6 +10,9 @@ name: portal-demo
 
 services:
   server:
+    container_name: portal-demo-server
+    labels:
+      description: "Демо: сервер и сайт"
     build:
       context: ..
       dockerfile: server/Dockerfile
@@ -32,6 +35,9 @@ services:
       - "127.0.0.1:8100:8000"
 
   kot1:
+    container_name: portal-demo-kot-level1
+    labels:
+      description: "Демо: ИИ помощник, первый уровень"
     build:
       context: ../kot
       args:
@@ -48,6 +54,9 @@ services:
       - server
 
   kot2:
+    container_name: portal-demo-kot-level2
+    labels:
+      description: "Демо: ИИ помощник, второй уровень"
     build:
       context: ../kot
       args:

@@ -66,6 +66,17 @@ class Portal:
             "chat_id": chat_id, "topic_id": topic_id, "text": text, "reply_to_id": reply_to_id, "buttons": buttons})
         return r["id"]
 
+    async def send_file(self, chat_id: int, topic_id: int | None, filename: str, data: bytes, mime: str,
+                        text: str = "", reply_to_id: int | None = None) -> int:
+        """Файл в чат (документ, который помощник сделал по просьбе)."""
+        form = {"chat_id": str(chat_id), "text": text}
+        if topic_id:
+            form["topic_id"] = str(topic_id)
+        if reply_to_id:
+            form["reply_to_id"] = str(reply_to_id)
+        r = await self._call("POST", "/api/worker/media", data=form, files={"file": (filename, data, mime)})
+        return r["id"]
+
     async def edit(self, message_id: int, text: str | None = None, buttons: list | None = None,
                    clear_buttons: bool = False) -> None:
         await self._call("PATCH", f"/api/worker/messages/{message_id}",
