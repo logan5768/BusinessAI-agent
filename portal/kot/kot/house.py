@@ -3,7 +3,7 @@
   files/    файлы из чатов своего уровня (складывает сам помощник)
   secrets/  ключи к документам компании своего уровня (connectors.yaml), kot.env
   memory/   память отделов
-  skills/   навыки (инструкции)
+  skills/   навыки (инструкции); встроенные (kot/skills) кладутся сюда при запуске, если их нет
   work/     пустая рабочая папка ИИ-агента
   house.db  индекс файлов, контекст ответов, черновики, ожидания уточнений
 """
@@ -22,6 +22,7 @@ MEMORY_LIMIT = 6000
 PERSON_LIMIT = 1500    # заметок об одном сотруднике
 DIGEST_DAYS = 7        # сколько дней хранить сводки по топикам
 SKILL_LIMIT = 8000
+BUILTIN_SKILLS = Path(__file__).parent / "skills"   # навыки, которые идут вместе с образом
 
 
 def safe_name(name: str) -> str:
@@ -34,6 +35,11 @@ class House:
         self.root = root
         for d in ("files", "secrets", "memory", "skills", "work"):
             (root / d).mkdir(parents=True, exist_ok=True)
+        # встроенные навыки из образа: кладём в домик, если их там ещё нет (свои правки и навыки Кота не затираем)
+        for f in BUILTIN_SKILLS.glob("*.md"):
+            dst = root / "skills" / f.name
+            if not dst.exists():
+                dst.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
         self.db_path = root / "house.db"
         with closing(self._conn()) as c, c:
             c.executescript("""

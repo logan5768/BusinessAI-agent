@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { key, useStore } from "../store";
 import type { Message } from "../types";
-import { compressImage, duration, preview } from "../util";
+import { compressImage, preview } from "../util";
 import { sendTyping } from "../ws";
 import EmojiPicker from "./EmojiPicker";
 import { Attach, Close, Edit, FileIcon, Image as ImageIcon, Mic, Plus, Poll, Reply, Send, Smile, Trash } from "./Icons";
@@ -56,6 +56,19 @@ function PollDialog({ onSend, onClose }: { onSend: (p: { question: string; optio
   );
 }
 
+// Распознавание речи браузера (Chrome, Edge, Safari, Android). Типов в стандартной библиотеке TS нет.
+interface SpeechRec {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void; stop(): void; abort(): void;
+}
+function speechApi(): (new () => SpeechRec) | null {
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as (new () => SpeechRec) | null;
+}
+
 interface Props {
   chatId: number;
   topicId: number | null;
@@ -71,13 +84,12 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
   const [picker, setPicker] = useState(false);
   const [poll, setPoll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [rec, setRec] = useState<{ start: number; recorder: MediaRecorder; chunks: Blob[] } | null>(null);
-  const [recTime, setRecTime] = useState(0);
+  const [listening, setListening] = useState(false);
+  const speech = useRef<SpeechRec | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const [attach, setAttach] = useState<{ x: number; y: number } | null>(null);
-  const cancelRec = useRef(false);
 
   useEffect(() => {
     if (editing) setText(editing.text);
@@ -93,11 +105,7 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [text]);
-  useEffect(() => {
-    if (!rec) return;
-    const t = window.setInterval(() => setRecTime((Date.now() - rec.start) / 1000), 250);
-    return () => window.clearInterval(t);
-  }, [rec]);
+  useEffect(() => () => speech.current?.abort(), [chatId, topicId]);   // ушли из чата — диктовку остановить
   useEffect(() => {
     if (replyTo || editing) area.current?.focus();
   }, [replyTo, editing]);
@@ -159,40 +167,37 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
     }
   }
 
-  async function startRec() {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      toast("Запись голоса недоступна: нужен HTTPS");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t));
-      const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-      const chunks: Blob[] = [];
-      const start = Date.now();
-      cancelRec.current = false;
-      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const secs = (Date.now() - start) / 1000;
-        setRec(null);
-        setRecTime(0);
-        if (cancelRec.current || secs < 0.7) return;
-        const mime = recorder.mimeType || "audio/webm";
-        const ext = mime.includes("mp4") ? "m4a" : "webm";
-        const file = new File(chunks, `voice.${ext}`, { type: mime.split(";")[0] });
-        sendFiles([file], { voice: "true", duration: secs.toFixed(1) });
-      };
-      recorder.start(250);
-      setRec({ start, recorder, chunks });
-    } catch {
-      toast("Нет доступа к микрофону");
-    }
-  }
-
-  function stopRec(cancel: boolean) {
-    cancelRec.current = cancel;
-    rec?.recorder.stop();
+  // Голосовой набор: речь сразу превращается в текст в поле ввода — его можно поправить и отправить.
+  function dictate() {
+    if (listening) { speech.current?.stop(); return; }
+    const Rec = speechApi();
+    if (!Rec) { toast("Голосовой набор не поддерживается этим браузером"); return; }
+    const r = new Rec();
+    r.lang = "ru-RU";
+    r.continuous = true;
+    r.interimResults = true;
+    const el = area.current;
+    const at = el?.selectionStart ?? text.length;
+    const before = text.slice(0, at), after = text.slice(el?.selectionEnd ?? at);
+    const sep = before && !/\s$/.test(before) ? " " : "";
+    let final = "";
+    r.onresult = (e) => {
+      let interim = "";
+      for (let k = e.resultIndex; k < e.results.length; k++) {
+        const t = e.results[k][0].transcript;
+        if (e.results[k].isFinal) final += t; else interim += t;
+      }
+      const said = (final + interim).replace(/\s+/g, " ").trimStart();
+      const spoken = before ? said : said.charAt(0).toUpperCase() + said.slice(1);
+      setText(before + (spoken ? sep + spoken : "") + after);
+    };
+    r.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Нет доступа к микрофону");
+      else if (e.error !== "no-speech" && e.error !== "aborted") toast("Голосовой набор сейчас недоступен");
+    };
+    r.onend = () => { setListening(false); speech.current = null; requestAnimationFrame(() => area.current?.focus()); };
+    speech.current = r;
+    try { r.start(); setListening(true); } catch { toast("Голосовой набор сейчас недоступен"); }
   }
 
   const quoted = editing || replyTo;
@@ -226,17 +231,11 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
         </div>
       )}
       <div className="composer">
-        {rec ? (
-          <>
-            <button className="icon-btn" onClick={() => stopRec(true)} title="Отменить"><Trash /></button>
-            <div className="recording"><i className="reddot" /><span>Запись… {duration(recTime)}</span></div>
-            <button className="send-btn rec" onClick={() => stopRec(false)} title="Отправить"><Send /></button>
-          </>
-        ) : (
+        {(
           <>
             <div className="field">
               <button className="icon-btn" onClick={() => setPicker(!picker)} title="Эмодзи"><Smile /></button>
-              <textarea ref={area} rows={1} placeholder="Сообщение" value={text}
+              <textarea ref={area} rows={1} placeholder={listening ? "Говорите…" : "Сообщение"} value={text}
                 onChange={(e) => { setText(e.target.value); sendTyping(chatId, topicId); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) {
@@ -252,6 +251,9 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
                     sendFiles(files);
                   }
                 }} />
+              {text.trim() && !listening && speechApi() && (
+                <button className="icon-btn" onClick={dictate} title="Продолжить голосом"><Mic width={22} /></button>
+              )}
               {!editing && (
                 <button className="icon-btn" title="Фото, файл или опрос" onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
@@ -265,10 +267,12 @@ export default function Composer({ chatId, topicId, replyTo, editing, onCancel, 
                 }} />
               ))}
             </div>
-            {text.trim() || editing ? (
-              <button className="send-btn" onClick={sendText} disabled={busy} title="Отправить"><Send /></button>
+            {listening ? (
+              <button className="send-btn dictating" onClick={dictate} title="Остановить голосовой набор"><Mic /></button>
+            ) : text.trim() || editing || !speechApi() ? (
+              <button className="send-btn" onClick={sendText} disabled={busy || !text.trim()} title="Отправить"><Send /></button>
             ) : (
-              <button className="send-btn" onClick={startRec} disabled={busy} title="Голосовое сообщение"><Mic /></button>
+              <button className="send-btn" onClick={dictate} disabled={busy} title="Голосовой набор"><Mic /></button>
             )}
           </>
         )}
