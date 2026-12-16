@@ -166,3 +166,14 @@ async def test_one_tag_with_rights(owner, make_client):
     assert (await emp.get("/api/admin/users")).status_code == 200            # тег дал право редактировать портал
     assert (await emp.post("/api/admin/tags", json={"name": "Кадры", "admin": True})).status_code == 403
     assert (await emp.post("/api/admin/tags", json={"name": "Кадры"})).status_code == 200
+
+
+async def test_admin_turns_off_festive_look(owner, make_client):
+    emp = make_client()
+    await register(emp, await group_qr(owner), "Пётр", "Сидоров", "Склад")
+    assert (await emp.get("/api/company")).json()["festive"] is True
+    assert (await emp.patch("/api/admin/look", json={"festive": False})).status_code == 403
+    assert (await owner.patch("/api/admin/look", json={"festive": False})).status_code == 200
+    assert (await emp.get("/api/company")).json()["festive"] is False
+    await owner.patch("/api/admin/look", json={"festive": True})
+    assert (await emp.get("/api/company")).json()["festive"] is True

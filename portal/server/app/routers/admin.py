@@ -18,7 +18,7 @@ from ..company import company
 from ..db import get_session
 from ..deps import require_admin
 from ..membership import sync_memberships
-from ..models import AuthEvent, Device, Invite, User, now
+from ..models import AuthEvent, Device, Invite, Setting, User, now
 from ..security import new_token
 from ..settings import settings
 from .auth import log_event
@@ -332,3 +332,24 @@ async def remove_topic(topic_id: int, admin: User = Depends(require_admin),
     await managed_group(session, admin, t.chat_id)
     await chats.delete_topic(session, t)
     return {"ok": True}
+
+
+# --- оформление для всей компании ------------------------------------------------------
+
+class LookForm(BaseModel):
+    festive: bool
+
+
+@router.patch("/look")
+async def company_look(form: LookForm, admin: User = Depends(require_admin),
+                       session: AsyncSession = Depends(get_session)) -> dict:
+    """Разрешить или выключить новогоднее оформление у всех сотрудников."""
+    row = await session.get(Setting, "festive")
+    value = "on" if form.festive else "off"
+    if row is None:
+        session.add(Setting(key="festive", value=value))
+    else:
+        row.value = value
+    await session.commit()
+    await _tags_changed(session)          # все клиенты перечитают /api/company
+    return {"festive": form.festive}

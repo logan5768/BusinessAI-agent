@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import App from "./App";
 import { loadEmoji } from "./emoji";
+import { useStore } from "./store";
 import "./styles.css";
 
 function applyTheme() {
@@ -14,10 +15,15 @@ function applyTheme() {
   }
   if (theme === "auto") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", theme);
+  let festive = false;
+  try { festive = localStorage.getItem("festive") === "newyear"; } catch { /* хранилище недоступно */ }
+  if (festive && useStore.getState().company?.festive !== false) document.documentElement.setAttribute("data-festive", "newyear");
+  else document.documentElement.removeAttribute("data-festive");
 }
 applyTheme();
 loadEmoji();
 window.addEventListener("portal:theme", applyTheme);
+useStore.subscribe((s, prev) => { if (s.company?.festive !== prev.company?.festive) applyTheme(); });
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});

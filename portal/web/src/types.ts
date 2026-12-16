@@ -27,6 +27,7 @@ export interface Company {
   links?: { name: string; url: string }[];
   tags?: Tag[];
   demo?: boolean;
+  festive?: boolean;        // false — администратор выключил новогоднее оформление для всех
 }
 
 export interface UserBrief {

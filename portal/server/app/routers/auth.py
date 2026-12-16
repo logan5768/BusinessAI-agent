@@ -13,7 +13,7 @@ from ..company import company
 from ..db import get_session
 from ..deps import current_device, current_user, optional_device
 from ..membership import deliver_login_code, sync_memberships
-from ..models import AuthEvent, Device, Invite, LinkCode, LinkRequest, User, now
+from ..models import AuthEvent, Device, Invite, LinkCode, LinkRequest, Setting, User, now
 from ..security import (COOKIE, COOKIE_MAX_AGE, RateLimit, check_csrf, client_ip, hash_token, new_code,
                         new_token, user_agent)
 from ..settings import settings
@@ -70,8 +70,14 @@ def me_payload(user: User, device: Device | None = None) -> dict:
     }
 
 
+async def festive_allowed(session: AsyncSession) -> bool:
+    """Новогоднее оформление: администратор может выключить его для всей компании."""
+    row = await session.get(Setting, "festive")
+    return not (row and row.value == "off")
+
+
 @router.get("/company")
-async def company_info() -> dict:
+async def company_info(session: AsyncSession = Depends(get_session)) -> dict:
     return {
         "name": company.name,
         "departments": tags.departments(),
@@ -80,6 +86,7 @@ async def company_info() -> dict:
         "assistants": {lvl: {"name": a.name, "emoji": a.emoji} for lvl, a in company.assistants.items()},
         "links": [{"name": n.strip(), "url": u.strip().rstrip("/")} for n, u in settings.links],
         "demo": settings.demo,
+        "festive": await festive_allowed(session),
     }
 
 

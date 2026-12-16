@@ -402,11 +402,36 @@ function Tags() {
   );
 }
 
+function Look() {
+  const company = useStore((s) => s.company);
+  const on = company?.festive !== false;
+  async function set(v: boolean) {
+    try {
+      await api.patch("/api/admin/look", { festive: v });
+      useStore.setState({ company: { ...company!, festive: v } });
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  return (
+    <div className="page-inner">
+      <div className="card-box">
+        <h4>Оформление для всех</h4>
+        <div className="kv">
+          <div className="body">Новогоднее оформление<small>Снежинки и снег в чатах, гирлянда под шапками. Если выключить — пропадёт у всех
+            сотрудников вместе с переключателем в их настройках.</small></div>
+          <Toggle on={on} onChange={set} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Admin() {
   const nav = useNavigate();
   const me = useStore((s) => s.me)!;
   const company = useStore((s) => s.company);
-  const [tab, setTab] = useState<"users" | "invites" | "groups" | "tags" | "events">("users");
+  const [tab, setTab] = useState<"users" | "invites" | "groups" | "tags" | "look" | "events">("users");
   if (!me.admin) return <div className="empty-main"><span>Только для администраторов</span></div>;
   return (
     <>
@@ -419,6 +444,7 @@ export default function Admin() {
         <button className={tab === "invites" ? "on" : ""} onClick={() => setTab("invites")}>QR-коды</button>
         <button className={tab === "groups" ? "on" : ""} onClick={() => setTab("groups")}>Группы и топики</button>
         <button className={tab === "tags" ? "on" : ""} onClick={() => setTab("tags")}>Теги</button>
+        <button className={tab === "look" ? "on" : ""} onClick={() => setTab("look")}>Оформление</button>
         <button className={tab === "events" ? "on" : ""} onClick={() => setTab("events")}>Журнал входов</button>
       </div>
       <div className="page">
@@ -426,6 +452,7 @@ export default function Admin() {
         {tab === "invites" && <Invites />}
         {tab === "groups" && <Groups />}
         {tab === "tags" && <Tags />}
+        {tab === "look" && <Look />}
         {tab === "events" && <Events />}
       </div>
     </>

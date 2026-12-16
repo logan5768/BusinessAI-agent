@@ -70,6 +70,15 @@ export default function SettingsPage() {
     }
   }
 
+  const [festive, setFestive] = useState(() => {
+    try { return localStorage.getItem("festive") === "newyear"; } catch { return false; }
+  });
+  function toggleFestive(on: boolean) {
+    setFestive(on);
+    try { if (on) localStorage.setItem("festive", "newyear"); else localStorage.removeItem("festive"); } catch { /* ignore */ }
+    window.dispatchEvent(new Event("portal:theme"));
+  }
+
   function chooseTheme(t: string) {
     setTheme(t);
     try { localStorage.setItem("theme", t); } catch { /* ignore */ }
@@ -142,6 +151,10 @@ export default function SettingsPage() {
                 ))}
               </div>
             </div>
+            {company?.festive !== false && <div className="kv">
+              <div className="body">Новогоднее оформление<small>Снежинки и снег в чатах, гирлянда под шапками</small></div>
+              <Toggle on={festive} onChange={toggleFestive} />
+            </div>}
           </div>
 
           <div className="card-box">
