@@ -420,3 +420,63 @@ async def new_event(form: EventForm, w: Worker = Depends(worker), session: Async
     ev = await K.create(session, who, chat, title=form.title, starts_at=form.starts_at, ends_at=form.ends_at,
                         all_day=form.all_day, notes=form.notes, tags=form.tags)
     return {"id": ev.id}
+
+
+# --- от имени сотрудника: личное сообщение коллеге, напоминания ---------------------------------
+
+async def requester(session: AsyncSession, user_id: int) -> User:
+    who = await session.get(User, user_id)
+    if who is None or who.blocked or who.assistant_level is not None:
+        raise HTTPException(404, "Нет такого сотрудника")
+    return who
+
+
+class DmForm(BaseModel):
+    requester_id: int
+    to_user_id: int
+    text: str = Field(..., min_length=1, max_length=C.MAX_TEXT)
+
+
+@router.post("/dm")
+async def send_dm(form: DmForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Сообщение коллеге в личный чат — от имени сотрудника, который попросил и подтвердил кнопкой.
+    Помощник только отправляет: читать личные чаты он по-прежнему не может."""
+    who = await requester(session, form.requester_id)
+    other = await requester(session, form.to_user_id)
+    if other.id == who.id:
+        raise HTTPException(422, "Нельзя написать самому себе")
+    chat = await C.dm_chat(session, who, other)
+    await session.commit()
+    msg = await C.send_message(session, who, chat, None, text=form.text)
+    return {"chat_id": chat.id, "id": msg.id}
+
+
+class ReminderForm(BaseModel):
+    requester_id: int
+    text: str = Field(..., min_length=1, max_length=500)
+    due_at: datetime
+
+
+@router.post("/reminders")
+async def new_reminder(form: ReminderForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    from .. import reminders as R
+    r = await R.create(session, await requester(session, form.requester_id), form.text, form.due_at)
+    return R.payload(r)
+
+
+@router.get("/reminders")
+async def list_reminders(user_id: int, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> list:
+    from .. import reminders as R
+    return [R.payload(r) for r in await R.pending(session, await requester(session, user_id))]
+
+
+@router.delete("/reminders/{reminder_id}")
+async def cancel_reminder(reminder_id: int, user_id: int, w: Worker = Depends(worker),
+                          session: AsyncSession = Depends(get_session)) -> dict:
+    from ..models import Reminder
+    r = await session.get(Reminder, reminder_id)
+    if r is None or r.user_id != user_id or r.sent_at is not None:
+        raise HTTPException(404, "Нет такого напоминания")
+    await session.delete(r)
+    await session.commit()
+    return {"ok": True}

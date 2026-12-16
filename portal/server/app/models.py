@@ -318,3 +318,15 @@ class Tag(Base):
     admin: Mapped[bool | None] = mapped_column(Boolean, default=False)  # даёт право редактировать портал
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
+
+
+class Reminder(Base):
+    """Напоминание сотруднику: в срок ИИ помощник пишет его в чат сотрудника с помощником."""
+    __tablename__ = "reminders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    due_at: Mapped[datetime] = mapped_column(TZDateTime(), index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)

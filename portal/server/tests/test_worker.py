@@ -292,3 +292,34 @@ async def test_hint_when_assistant_named(owner, make_client, kot):
     await post("Котировки выросли")
     got = await tasks(k1)
     assert [(t["kind"], t["message"]["id"], t["called"]) for t in got] == [("hint", named["id"], True)]
+
+
+async def test_dm_and_reminders_on_behalf(owner, make_client, kot):
+    from datetime import datetime, timedelta, timezone
+
+    from app import db, reminders
+    from app.models import Reminder
+    (a, ma), (b, mb), _ = await people(owner, make_client)
+    k1 = kot(1)
+    r = await k1.post("/api/worker/dm", json={"requester_id": ma["id"], "to_user_id": mb["id"], "text": "Привет, Анна!"})
+    assert r.status_code == 200
+    dm = next(c for c in (await b.get("/api/chats")).json() if c["kind"] == "dm")
+    assert dm["last_message"]["text"] == "Привет, Анна!" and dm["title"] == "Иван Петров" and dm["unread"] == 1
+    assert (await k1.get(f"/api/worker/messages", params={"chat_id": dm["id"]})).status_code == 404   # читать личку нельзя
+
+    soon = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    r = await k1.post("/api/worker/reminders", json={"requester_id": ma["id"], "text": "Позвонить поставщику", "due_at": soon})
+    assert r.status_code == 200
+    rid = r.json()["id"]
+    assert [x["text"] for x in (await k1.get("/api/worker/reminders", params={"user_id": ma["id"]})).json()] == ["Позвонить поставщику"]
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    assert (await k1.post("/api/worker/reminders", json={"requester_id": ma["id"], "text": "x", "due_at": past})).status_code == 422
+    assert (await k1.delete(f"/api/worker/reminders/{rid}", params={"user_id": mb["id"]})).status_code == 404
+
+    async with db.Session() as s:   # срок наступил
+        (await s.get(Reminder, rid)).due_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await s.commit()
+        assert await reminders.fire_due(s) == 1
+        assert await reminders.fire_due(s) == 0
+    assistant = next(c for c in (await a.get("/api/chats")).json() if c["kind"] == "assistant")
+    assert assistant["last_message"]["text"] == "⏰ Напоминание: Позвонить поставщику" and assistant["unread"] == 1

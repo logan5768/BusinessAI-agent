@@ -251,6 +251,47 @@ async def draft_event(ctx: Ctx, a: dict) -> str:
             "Обычный сотрудник ставит события только своим тегом (отделом); «для всех» — администратор.")
 
 
+async def draft_message(ctx: Ctx, a: dict) -> str:
+    text = str(a.get("text") or "").strip()
+    if not text or len(text) > 4000:
+        raise ToolError("Текст сообщения: от 1 до 4000 символов.")
+    key = norm(a.get("to"))
+    people = [e for e in await ctx.portal.employees() if e["id"] != ctx.requester["id"]]
+    found = [e for e in people if str(e["id"]) == key or norm(e["name"]) == key] or \
+            [e for e in people if key and all(w in norm(e["name"]) for w in key.split())]
+    if len(found) != 1:
+        some = ", ".join(e["name"] for e in found[:8]) if found else "никого не нашёл"
+        raise ToolError(f"Уточните, кому написать ({some}). Список — list_employees.")
+    e = found[0]
+    ctx.house.add_draft(ctx.request, "dm", {"to_id": e["id"], "to": e["name"], "text": text}, ctx.requester["id"])
+    return f"Черновик сообщения для {e['name']} готов — автор запроса отправит его кнопкой (от своего имени)."
+
+
+async def set_reminder(ctx: Ctx, a: dict) -> str:
+    text = " ".join(str(a.get("text") or "").split())
+    if not text:
+        raise ToolError("Нужен текст напоминания.")
+    due, day = _when(a.get("at"), "Время")
+    if day:
+        due = due.replace(hour=9)
+    r = await ctx.portal.add_reminder(ctx.requester["id"], text, due.isoformat())
+    return f"Напоминание №{r['id']} поставлено на {due:%d.%m.%Y %H:%M}: «{text}». Придёт в чат со мной."
+
+
+async def list_reminders(ctx: Ctx, a: dict) -> str:
+    from datetime import datetime
+    rows = await ctx.portal.reminders(ctx.requester["id"])
+    if not rows:
+        return "Напоминаний нет."
+    return "\n".join(f"№{r['id']} — {datetime.fromisoformat(str(r['due_at']).replace('Z', '+00:00')).astimezone():%d.%m.%Y %H:%M}: "
+                     f"{r['text']}" for r in rows)
+
+
+async def cancel_reminder(ctx: Ctx, a: dict) -> str:
+    await ctx.portal.cancel_reminder(int(a.get("number") or 0), ctx.requester["id"])
+    return "Напоминание удалено."
+
+
 async def draft_post(ctx: Ctx, a: dict) -> str:
     text = str(a.get("text") or "").strip()
     if not text or len(text) > 4000:
@@ -356,6 +397,16 @@ BASE: dict[str, Tool] = {
                         tags={"type": "array", "items": S,
                               "description": "для кого (теги); пусто — для всех (только администратор). "
                                              "Обычному сотруднику — его отдел"})),
+    "draft_message": (draft_message, "Написать коллеге в личный чат: черновик с кнопкой «Отправить» — сообщение уйдёт "
+                      "от имени автора запроса после его нажатия. Сам ты личные чаты не читаешь.",
+                      obj(["to", "text"], to={"type": "string", "description": "кому: ФИО или имя и фамилия"}, text=S)),
+    "set_reminder": (set_reminder, "Поставить напоминание автору запроса: в срок оно придёт ему в чат с тобой (с push). "
+                     "Время — местное.",
+                     obj(["text", "at"], text=S,
+                         at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ (или ГГГГ-ММ-ДД — тогда в 9:00)"})),
+    "list_reminders": (list_reminders, "Напоминания автора запроса, которые ещё не пришли.", obj([])),
+    "cancel_reminder": (cancel_reminder, "Удалить напоминание по номеру из list_reminders.",
+                        obj(["number"], number={"type": "integer"})),
     "find_emoji": (find_emoji, "Найти эмодзи из набора портала (как на iPhone) по слову по-русски: «склад», «деньги», "
                    "«праздник». Иконки топиков и групп — только из этого набора.", obj(["query"], query=S)),
 }

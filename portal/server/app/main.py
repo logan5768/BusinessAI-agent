@@ -51,8 +51,11 @@ async def demo_autosave() -> None:
 async def lifespan(app: FastAPI):
     import asyncio
     await startup()
+    from . import reminders
     saver = asyncio.create_task(demo_autosave()) if settings.demo else None
+    ticker = asyncio.create_task(reminders.run())
     yield
+    ticker.cancel()
     if saver is not None:
         saver.cancel()
         try:

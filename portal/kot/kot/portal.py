@@ -75,6 +75,20 @@ class Portal:
         return await self._call("POST", "/api/worker/events", json={
             "requester_id": requester_id, "chat_id": chat_id, "title": title, "starts_at": starts_at, **fields})
 
+    async def send_dm(self, requester_id: int, to_user_id: int, text: str) -> dict:
+        return await self._call("POST", "/api/worker/dm",
+                                json={"requester_id": requester_id, "to_user_id": to_user_id, "text": text})
+
+    async def add_reminder(self, requester_id: int, text: str, due_at: str) -> dict:
+        return await self._call("POST", "/api/worker/reminders",
+                                json={"requester_id": requester_id, "text": text, "due_at": due_at})
+
+    async def reminders(self, user_id: int) -> list[dict]:
+        return await self._call("GET", "/api/worker/reminders", params={"user_id": user_id})
+
+    async def cancel_reminder(self, reminder_id: int, user_id: int) -> None:
+        await self._call("DELETE", f"/api/worker/reminders/{reminder_id}", params={"user_id": user_id})
+
     async def hint(self, message_id: int, text: str) -> None:
         await self._call("POST", "/api/worker/hints", json={"message_id": message_id, "text": text})
 

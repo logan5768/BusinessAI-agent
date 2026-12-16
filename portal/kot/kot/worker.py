@@ -51,6 +51,8 @@ def draft_buttons(draft_id: int, kind: str = "") -> list:
 
 
 def draft_preview(kind: str, body: dict) -> str:
+    if kind == "dm":
+        return f"✉️ Сообщение для {body['to']} (уйдёт от вашего имени)\n\n{body['text']}"
     if kind == "event":
         who = ", ".join(body.get("tags") or []) or "все"
         notes = f"\n{body['notes']}" if body.get("notes") else ""
@@ -318,6 +320,8 @@ class Kot:
                                    body.get("anonymous", False), body.get("multiple", False))
         elif kind == "group":
             await self.portal.create_group(requester_id, body["title"], body["level"], body.get("icon"))
+        elif kind == "dm":
+            await self.portal.send_dm(requester_id, body["to_id"], body["text"])
         elif kind == "event":
             await self.portal.create_event(requester_id, body["chat_id"], body["title"], body["starts_at"],
                                            ends_at=body.get("ends_at"), all_day=bool(body.get("all_day")),

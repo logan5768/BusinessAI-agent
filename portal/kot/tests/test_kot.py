@@ -248,3 +248,26 @@ async def test_event_from_request_with_button(people, make_kot):
     g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
     evs = (await emp.get(f"/api/chats/{g['id']}/events", params={"start": "2030-05-01T00:00:00Z", "end": "2030-06-01T00:00:00Z"})).json()
     assert [(e["title"], e["tags"]) for e in evs] == [("Привоз фанеры", ["Склад"])]
+
+
+async def test_dm_and_reminder(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+
+    async def plan(prompt, ctx):
+        await call(ctx, "draft_message", {"to": "Ольга Владелец", "text": "Ольга, привезли фанеру."})
+        out, err = await call(ctx, "set_reminder", {"text": "Проверить фанеру", "at": "2030-05-14 15:00"})
+        assert not err, out
+        listed, _ = await call(ctx, "list_reminders", {})
+        assert "Проверить фанеру" in listed
+        return "Сделано."
+    engines.override = Script(plan)
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Напиши Ольге про фанеру и напомни мне проверить"})
+    await drain(kot)
+    draft = (await last_messages(emp, chat))[-1]
+    assert draft["text"].startswith("✉️ Сообщение для Ольга Владелец")
+    await press(emp, draft["id"], draft["buttons"][0][0]["data"])
+    await drain(kot)
+    dm = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "dm")
+    assert dm["last_message"]["text"] == "Ольга, привезли фанеру." and dm["title"] == "Иван Петров"
