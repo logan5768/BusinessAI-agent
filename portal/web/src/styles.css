@@ -391,6 +391,22 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .kv .body { flex: 1; min-width: 0; }
 .kv .body small { display: block; color: var(--text2); font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* выбор тегов свёрнутым списком */
+.multi-pick { border-top: 1px solid var(--border); margin-top: 10px; }
+.multi-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 0 8px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.multi-label { flex: 1; min-width: 0; }
+.multi-label small { display: block; color: var(--text2); font-size: 12px; }
+.multi-value { max-width: 55%; color: var(--accent); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.multi-value.muted { color: var(--text2); }
+.multi-chev { color: var(--text2); flex-shrink: 0; transition: transform .2s; }
+.multi-head.open .multi-chev { transform: rotate(180deg); }
+.multi-list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; }
+.multi-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.multi-item:hover { background: var(--bg-hover); }
+.multi-item span { flex: 1; }
+.multi-item.on svg { color: var(--accent); }
+.multi-item .dept-dot { width: 12px; height: 12px; flex-shrink: 0; }
+.multi-item.clear { color: var(--text2); font-size: 13px; border-top: 1px solid var(--border); }
 .chip { border: 1px solid var(--border); background: var(--bg); border-radius: 14px; padding: 3px 10px; font-size: 13px; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tabs-bar { display: flex; gap: 4px; padding: 8px 12px 0; background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; }
@@ -589,12 +605,14 @@ img.emoji { width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04e
 .ask-text { margin: 8px 0 0; line-height: 1.4; }
 /* Календарь: сегодня есть событие своего отдела — иконка покачивается, «!» цвета отдела */
 .cal-row .topic-icon { position: relative; overflow: visible; }
+.alert-fresh .alert-emoji { display: grid; animation: cal-wob 3.2s ease-in-out infinite; transform-origin: 50% 15%; }
+.alert-emoji { display: grid; }
 .cal-today .cal-emoji { display: grid; animation: cal-wob 3.2s ease-in-out infinite; transform-origin: 50% 15%; }
 @keyframes cal-wob { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(-12deg); } 80% { transform: rotate(10deg); }
   85% { transform: rotate(-7deg); } 90% { transform: rotate(4deg); } }
 .cal-bang { position: absolute; top: 1px; right: -4px; width: 18px; height: 18px; border-radius: 50%; background: var(--c, var(--danger));
   color: #fff; font-style: normal; font-weight: 800; font-size: 12px; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
-@media (prefers-reduced-motion: reduce) { .cal-today .cal-emoji { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cal-today .cal-emoji, .alert-fresh .alert-emoji { animation: none; } }
 
 /* --- Новогоднее оформление (переключатель в настройках): снежинки на фоне чата, редкий снег, гирлянда под шапками --- */
 :root[data-festive] { --flakes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cg fill='none' stroke='%233390ec' stroke-opacity='0.13' stroke-linecap='round'%3E%3Cpath d='M30.0 34.0L41.0 34.0M36.6 34.0L39.1 31.9M36.6 34.0L39.1 36.1M30.0 34.0L35.5 43.5M33.3 39.7L36.4 40.8M33.3 39.7L32.7 43.0M30.0 34.0L24.5 43.5M26.7 39.7L27.3 43.0M26.7 39.7L23.6 40.8M30.0 34.0L19.0 34.0M23.4 34.0L20.9 36.1M23.4 34.0L20.9 31.9M30.0 34.0L24.5 24.5M26.7 28.3L23.6 27.2M26.7 28.3L27.3 25.0M30.0 34.0L35.5 24.5M33.3 28.3L32.7 25.0M33.3 28.3L36.4 27.2' stroke-width='1.6'/%3E%3Cpath d='M102.0 92.0L109.0 92.0M106.2 92.0L107.8 90.7M106.2 92.0L107.8 93.3M102.0 92.0L105.5 98.1M104.1 95.6L106.1 96.4M104.1 95.6L103.7 97.7M102.0 92.0L98.5 98.1M99.9 95.6L100.3 97.7M99.9 95.6L97.9 96.4M102.0 92.0L95.0 92.0M97.8 92.0L96.2 93.3M97.8 92.0L96.2 90.7M102.0 92.0L98.5 85.9M99.9 88.4L97.9 87.6M99.9 88.4L100.3 86.3M102.0 92.0L105.5 85.9M104.1 88.4L103.7 86.3M104.1 88.4L106.1 87.6' stroke-width='1.3'/%3E%3Cpath d='M150.0 24.0L155.0 24.0M153.0 24.0L154.1 23.0M153.0 24.0L154.1 25.0M150.0 24.0L152.5 28.3M151.5 26.6L152.9 27.1M151.5 26.6L151.2 28.1M150.0 24.0L147.5 28.3M148.5 26.6L148.8 28.1M148.5 26.6L147.1 27.1M150.0 24.0L145.0 24.0M147.0 24.0L145.9 25.0M147.0 24.0L145.9 23.0M150.0 24.0L147.5 19.7M148.5 21.4L147.1 20.9M148.5 21.4L148.8 19.9M150.0 24.0L152.5 19.7M151.5 21.4L151.2 19.9M151.5 21.4L152.9 20.9' stroke-width='1.1'/%3E%3Cpath d='M64.0 140.0L72.0 140.0M68.8 140.0L70.6 138.5M68.8 140.0L70.6 141.5M64.0 140.0L68.0 146.9M66.4 144.2L68.7 145.0M66.4 144.2L66.0 146.5M64.0 140.0L60.0 146.9M61.6 144.2L62.0 146.5M61.6 144.2L59.3 145.0M64.0 140.0L56.0 140.0M59.2 140.0L57.4 141.5M59.2 140.0L57.4 138.5M64.0 140.0L60.0 133.1M61.6 135.8L59.3 135.0M61.6 135.8L62.0 133.5M64.0 140.0L68.0 133.1M66.4 135.8L66.0 133.5M66.4 135.8L68.7 135.0' stroke-width='1.4'/%3E%3Cpath d='M158.0 150.0L162.0 150.0M160.4 150.0L161.3 149.2M160.4 150.0L161.3 150.8M158.0 150.0L160.0 153.5M159.2 152.1L160.3 152.5M159.2 152.1L159.0 153.3M158.0 150.0L156.0 153.5M156.8 152.1L157.0 153.3M156.8 152.1L155.7 152.5M158.0 150.0L154.0 150.0M155.6 150.0L154.7 150.8M155.6 150.0L154.7 149.2M158.0 150.0L156.0 146.5M156.8 147.9L155.7 147.5M156.8 147.9L157.0 146.7M158.0 150.0L160.0 146.5M159.2 147.9L159.0 146.7M159.2 147.9L160.3 147.5' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E"); --snow: rgba(51, 144, 236, 0.28); }

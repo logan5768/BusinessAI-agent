@@ -4,7 +4,8 @@ import { api } from "../api";
 import { Emoji } from "../emoji";
 import { useStore } from "../store";
 import EmojiPicker from "./EmojiPicker";
-import { Smile } from "./Icons";
+import { Check, Down, Smile } from "./Icons";
+import { useTagColor } from "./Tags";
 import { Modal, Toggle, ask, toast } from "./ui";
 
 export interface TopicFields {
@@ -18,19 +19,40 @@ export interface TopicFields {
   pinned?: boolean;
   dept?: number | null;
   department?: boolean;
+  system?: string | null;
 }
 
-export function TagPicker({ label, value, options, onChange }: { label: string; value: string[]; options: string[]; onChange: (v: string[]) => void }) {
+/** Выбор нескольких тегов — свёрнутым списком: в строке видно, что выбрано, теги — по нажатию. */
+export function TagPicker({ label, value, options, onChange, empty = "все", hint }: {
+  label: string; value: string[]; options: string[]; onChange: (v: string[]) => void; empty?: string; hint?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const color = useTagColor();
+  const shown = !value.length ? empty : value.length <= 2 ? value.join(", ") : `${value.slice(0, 2).join(", ")} и ещё ${value.length - 2}`;
   return (
-    <>
-      <label className="field-label">{label}</label>
-      <div className="chips">
-        {options.map((t) => (
-          <button key={t} className={`chip ${value.includes(t) ? "on" : ""}`}
-            onClick={() => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])}>{t}</button>
-        ))}
-      </div>
-    </>
+    <div className="multi-pick">
+      <button type="button" className={`multi-head ${open ? "open" : ""}`} onClick={() => setOpen(!open)}>
+        <span className="multi-label">{label}{hint && value.length > 0 && <small>{hint}</small>}</span>
+        <span className={`multi-value ${value.length ? "" : "muted"}`}>{shown}</span>
+        <Down width={18} className="multi-chev" />
+      </button>
+      {open && (
+        <div className="multi-list">
+          {options.map((t) => {
+            const on = value.includes(t);
+            return (
+              <button type="button" key={t} className={`multi-item ${on ? "on" : ""}`}
+                onClick={() => onChange(on ? value.filter((x) => x !== t) : [...value, t])}>
+                <i className="dept-dot" style={{ "--c": color(t) } as React.CSSProperties} />
+                <span>{t}</span>
+                {on && <Check width={18} />}
+              </button>
+            );
+          })}
+          {value.length > 0 && <button type="button" className="multi-item clear" onClick={() => onChange([])}>Сбросить — {empty}</button>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -90,7 +112,7 @@ export function TopicEditor({ groupId, topic, onDone, onClose, level = 1 }: {
 
   return (
     <Modal title={t.id ? "Топик" : "Новый топик"} onClose={onClose} actions={<>
-      {t.id && <button className="btn flat" style={{ color: "var(--danger)", marginRight: "auto" }} onClick={remove}>Удалить</button>}
+      {t.id && !t.system && <button className="btn flat" style={{ color: "var(--danger)", marginRight: "auto" }} onClick={remove}>Удалить</button>}
       <button className="btn flat" onClick={onClose}>Отмена</button>
       <button className="btn" disabled={!t.title?.trim()} onClick={save}>Сохранить</button>
     </>}>
@@ -111,8 +133,10 @@ export function TopicEditor({ groupId, topic, onDone, onClose, level = 1 }: {
         <div className="body">Оповещения<small>push у всех участников</small></div>
         <Toggle on={!!t.loud} onChange={(v) => setT({ ...t, loud: v })} />
       </div>
-      <TagPicker label="Писать могут только (пусто — все)" value={t.write_tags || []} options={tags} onChange={(v) => setT({ ...t, write_tags: v })} />
-      <TagPicker label="Приём документов: сообщения видят только автор и (пусто — обычный топик)" value={t.inbox_tags || []} options={tags} onChange={(v) => setT({ ...t, inbox_tags: v })} />
+      <TagPicker label="Писать могут только" value={t.write_tags || []} options={tags} onChange={(v) => setT({ ...t, write_tags: v })}
+        hint="и администраторы" />
+      <TagPicker label="Сообщения видят только" value={t.inbox_tags || []} options={tags} onChange={(v) => setT({ ...t, inbox_tags: v })}
+        hint="и автор сообщения" />
     </Modal>
   );
 }

@@ -33,12 +33,22 @@ export function Avatar({ id, name, size = 48, online, emoji, locked, classic }: 
 /** Иконка топика: у рабочих топиков отделов — цветная точка, у остальных — эмодзи iPhone
  *  (или первая буква на цветном фоне, если эмодзи нет). */
 export function TopicIcon({ topic, size = 40, assistantEmoji, level = 1 }: {
-  topic: { id: number; title: string; icon?: string | null; dept?: number | null; loud?: boolean; inbox?: boolean; assistant?: boolean };
+  topic: { id: number; title: string; icon?: string | null; dept?: number | null; loud?: boolean; inbox?: boolean; assistant?: boolean;
+           system?: string | null; unread?: number };
   size?: number; assistantEmoji?: string; level?: number;
 }) {
   if (topic.assistant) {
     // в топике-помощнике отвечает помощник уровня группы — у топика его аватарка
     return <Avatar id={`a${level}`} name={topic.title} size={size} emoji={assistantEmoji || "🤖"} locked={level > 1} classic />;
+  }
+  if (topic.system === "alerts") {
+    // оповещения: «!» — только пока есть непрочитанные, потом спокойный рупор
+    const fresh = (topic.unread || 0) > 0;
+    return (
+      <div className={`topic-icon ${fresh ? "alert-fresh" : ""}`} style={{ width: size, height: size }}>
+        <span className="alert-emoji"><Emoji e={fresh ? "❗" : "📢"} size={Math.round(size * 0.72)} /></span>
+      </div>
+    );
   }
   if (topic.dept !== null && topic.dept !== undefined) {
     const dot = { width: size * 0.38, height: size * 0.38, "--c": PALETTE[topic.dept % PALETTE.length] } as CSSProperties;

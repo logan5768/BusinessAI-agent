@@ -69,8 +69,11 @@ async def test_delete_topic_with_files(owner, make_client):
         assert await s.get(Attachment, att) is None
 
     r = await owner.post("/api/admin/groups", json={"title": "Маленькая", "level": 1})
-    only = (await owner.get(f"/api/chats/{r.json()['id']}")).json()["topics"][0]["id"]
-    assert (await owner.delete(f"/api/admin/topics/{only}")).status_code == 422
+    topics = (await owner.get(f"/api/chats/{r.json()['id']}")).json()["topics"]
+    assert [(t["title"], t["system"]) for t in topics] == [("Кот ИИ", "assistant"), ("Оповещения", "alerts"), ("Общий", None)]
+    for t in topics[:2]:   # системные топики не удаляются
+        assert (await owner.delete(f"/api/admin/topics/{t['id']}")).status_code == 403
+    assert (await owner.delete(f"/api/admin/topics/{topics[2]['id']}")).status_code == 200
 
 
 def test_missing_columns_are_added(tmp_path):
@@ -110,3 +113,32 @@ async def test_department_topic_in_level2_group(owner, make_client):
     emp = make_client("emp")
     await register(emp, t1, "Иван", "Петров", "Склад")
     assert (await emp.patch("/api/me", json={"department": "Приём на работу"})).status_code == 403
+
+
+async def test_system_alerts_topic(owner, make_client):
+    (a, _), _, _ = await people(owner, make_client)
+    g = await main_group(a)
+    topics = (await a.get(f"/api/chats/{g['id']}")).json()["topics"]
+    alerts = [t for t in topics if t["system"] == "alerts"]
+    kot = [t for t in topics if t["system"] == "assistant"]
+    assert len(alerts) == 1 and len(kot) == 1 and alerts[0]["loud"] and kot[0]["assistant"]
+    assert alerts[0]["can_write"] is False   # сотрудник читает, пишут администраторы
+    r = await owner.post(f"/api/chats/{g['id']}/messages", json={"topic_id": alerts[0]["id"], "text": "Собрание в 10"})
+    assert r.status_code == 200
+    t = next(t for t in (await a.get(f"/api/chats/{g['id']}")).json()["topics"] if t["id"] == alerts[0]["id"])
+    assert t["unread"] == 1
+
+
+async def test_other_loud_topics_stay_regular(owner, make_client):
+    g = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    r = await owner.post(f"/api/admin/groups/{g['id']}/topics", json={"title": "Всем", "loud": True})
+    assert r.json()["loud"] and r.json()["system"] is None
+    from app import chats, db
+    from app.models import Chat
+    async with db.Session() as s:
+        await chats.ensure_system_topics(s, await s.get(Chat, g["id"]))
+        await s.commit()
+    topics = (await owner.get(f"/api/chats/{g['id']}")).json()["topics"]
+    assert [t["title"] for t in topics if t["system"] == "alerts"] == ["Оповещения"]
+    assert next(t for t in topics if t["title"] == "Всем")["system"] is None
+    assert (await owner.delete(f"/api/admin/topics/{r.json()['id']}")).status_code == 200

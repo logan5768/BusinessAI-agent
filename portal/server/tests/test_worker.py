@@ -225,7 +225,7 @@ async def test_admin_groups_and_topics(owner, make_client):
     r = await owner.patch(f"/api/admin/topics/{tid}", json={"title": "Приёмка товара", "assistant": True})
     assert r.json()["title"] == "Приёмка товара" and r.json()["assistant"] and r.json()["loud"]
     groups = (await owner.get("/api/admin/groups")).json()
-    assert any(g["id"] == gid and len(g["topics"]) == 2 for g in groups)
+    assert any(g["id"] == gid and len(g["topics"]) == 4 for g in groups)   # Кот ИИ, Оповещения, Общий + новый
     await owner.patch(f"/api/admin/users/{ma['id']}", json={"role": "admin"})
     assert (await a.post("/api/admin/groups", json={"title": "Нельзя"})).status_code == 403
 

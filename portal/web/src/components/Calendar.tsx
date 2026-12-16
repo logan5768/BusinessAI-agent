@@ -83,7 +83,7 @@ function EventEditor({ chat, ev, day, onClose, onDone }: {
       <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Весь день</label>
       <label className="field-label">Описание</label>
       <textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <TagPicker label={admin ? "Тег события (пусто — для всех)" : "Тег события — ваш отдел или ваш тег"} value={who} options={tags} onChange={setWho} />
+      <TagPicker label={admin ? "Для кого" : "Для кого — ваш отдел"} empty={admin ? "для всех" : "выберите"} value={who} options={tags} onChange={setWho} />
       {!admin && !own.length && <p className="hint">Выберите себе отдел в настройках — тогда сможете отмечать события.</p>}
     </Modal>
   );

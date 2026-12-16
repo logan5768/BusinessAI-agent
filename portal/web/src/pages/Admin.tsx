@@ -251,6 +251,7 @@ interface AdminTopic {
   inbox_tags: string[];
   assistant: boolean;
   loud: boolean;
+  system?: string | null;
 }
 
 interface AdminGroup {

@@ -194,7 +194,7 @@ function TopicList({ chat, pane, active }: { chat: ChatDetail; pane?: boolean; a
             {menu.t.push ? "Выключить уведомления" : "Включить уведомления"}
           </MenuItem>
           {chat.can_manage && <MenuItem icon={<Edit />} onClick={() => { setEditTopic(menu.t); setMenu(null); }}>Изменить</MenuItem>}
-          {chat.can_manage && (
+          {chat.can_manage && !menu.t.system && (
             <MenuItem danger icon={<Trash />} onClick={async () => {
               const t = menu.t;
               setMenu(null);

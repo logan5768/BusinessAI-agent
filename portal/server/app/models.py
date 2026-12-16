@@ -182,6 +182,7 @@ class Topic(Base):
     assistant: Mapped[bool] = mapped_column(Boolean, default=False)     # здесь отвечает ИИ помощник
     loud: Mapped[bool] = mapped_column(Boolean, default=False)          # push у всех (оповещения)
     pinned_at: Mapped[datetime | None] = mapped_column(TZDateTime())   # закреплён администратором наверху
+    system: Mapped[str | None] = mapped_column(String(16))   # системный топик: alerts (оповещения) | assistant (Кот)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=now)
 
     chat: Mapped[Chat] = relationship(back_populates="topics")

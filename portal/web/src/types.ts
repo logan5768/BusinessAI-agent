@@ -68,6 +68,7 @@ export interface Topic {
   inbox: boolean;
   assistant: boolean;
   loud: boolean;
+  system?: "alerts" | "assistant" | null;   // системный топик: всегда есть, не удаляется
   write_tags: string[];
   push: boolean;
 }

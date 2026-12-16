@@ -41,7 +41,38 @@ async def seed(session: AsyncSession) -> None:
                              assistant_level=level, tags=[]))
         else:
             bot.first_name = a.name
+    await session.flush()
+    for chat in (await session.scalars(select(Chat).where(Chat.kind == "group"))).all():
+        await ensure_system_topics(session, chat)
     await session.commit()
+
+
+async def ensure_system_topics(session: AsyncSession, chat: Chat) -> None:
+    """В каждой группе есть системные топики (кроме календаря, он встроен): «Кот ИИ» — здесь отвечает
+    ИИ помощник уровня группы, и «Оповещения» — пишут администраторы, push у всех. Их нельзя удалить.
+    Уже существующие подходящие топики становятся системными, недостающие создаются наверху."""
+    topics = list((await session.scalars(select(Topic).where(Topic.chat_id == chat.id))).all())
+    top = min((t.position or 0 for t in topics), default=0)
+
+    def find(kind, match):
+        return next((t for t in topics if t.system == kind), None) or next((t for t in topics if match(t)), None)
+    named = next((t for t in topics if not t.system and _norm_title(t.title) == "оповещения"), None)
+    alerts = next((t for t in topics if t.system == "alerts"), None)
+    if alerts is not None and named is not None and _norm_title(alerts.title) != "оповещения":
+        alerts.system, alerts = None, named   # системным стал не тот топик — им должен быть «Оповещения»
+    alerts = alerts or named   # другие топики с push у всех остаются обычными: их администратор заводит сам
+    if alerts is None:
+        alerts = Topic(chat_id=chat.id, title="Оповещения", icon="📢", position=top - 1)
+        session.add(alerts)
+    if alerts.system != "alerts":
+        alerts.system, alerts.loud, alerts.inbox_tags = "alerts", True, []
+    kot = find("assistant", lambda t: not t.system and t.assistant)
+    if kot is None:
+        a = company.assistants.get(chat.level) or company.assistants.get(1)
+        kot = Topic(chat_id=chat.id, title=(a.name if a else "") or "Кот ИИ", position=top - 2)
+        session.add(kot)
+    kot.system, kot.assistant, kot.inbox_tags = "assistant", True, []
+    await session.flush()
 
 
 async def assistant_user(session: AsyncSession, level: int) -> User | None:
@@ -125,8 +156,9 @@ def has_tag(user: User, tags) -> bool:
 def can_write(user: User, chat: Chat, topic: Topic | None) -> bool:
     if chat.kind == "service":
         return False
-    if topic is not None and topic.write_tags:
-        return user.is_admin or has_tag(user, topic.write_tags) or user.assistant_level is not None
+    if topic is not None and (topic.write_tags or topic.system == "alerts"):
+        # в оповещения пишут администраторы (и теги, если заданы); остальные — читают
+        return user.is_admin or has_tag(user, topic.write_tags or []) or user.assistant_level is not None
     return True
 
 
@@ -405,6 +437,8 @@ async def create_group(session: AsyncSession, title: str, level: int) -> Chat:
     session.add(chat)
     await session.flush()
     session.add(Topic(chat_id=chat.id, title="Общий", icon="💬", position=0))
+    await session.flush()
+    await ensure_system_topics(session, chat)
     for u in (await session.scalars(select(User).where(User.assistant_level.is_(None), User.blocked.is_(False),
                                                        User.level >= level))).all():
         session.add(ChatMember(chat_id=chat.id, user_id=u.id))
@@ -528,4 +562,4 @@ def _clean_icon(icon: str | None) -> str | None:
 def topic_payload(t: Topic) -> dict:
     return {"id": t.id, "chat_id": t.chat_id, "title": t.title, "icon": t.icon, "dept": dept_index(t.title),
             "pinned": t.pinned_at is not None, "write_tags": t.write_tags,
-            "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud}
+            "inbox_tags": t.inbox_tags, "assistant": t.assistant, "loud": t.loud, "system": t.system}

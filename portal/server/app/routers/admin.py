@@ -343,6 +343,8 @@ async def remove_topic(topic_id: int, admin: User = Depends(require_admin),
     if t is None:
         raise HTTPException(404, "Нет такого топика")
     await managed_group(session, admin, t.chat_id)
+    if t.system:
+        raise HTTPException(403, "Системный топик удалить нельзя")
     await chats.delete_topic(session, t)
     return {"ok": True}
 
