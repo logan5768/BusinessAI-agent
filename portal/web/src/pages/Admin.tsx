@@ -14,6 +14,7 @@ interface AdminUser {
   id: number;
   full_name: string;
   department: string | null;
+  phone?: string | null;
   tags: string[];
   level: number;
   role: "owner" | "admin" | "member";
@@ -107,7 +108,7 @@ function Users({ tagList }: { tagList: NonNullable<Company["tags"]> }) {
                   <span className="name">{u.full_name}</span>
                   <span className="meta">{u.role === "owner" ? "владелец" : u.role === "admin" ? "админ" : ""}{u.level > 1 ? " · ур. 2" : ""}</span>
                 </div>
-                <div className="sub"><UserTags department={u.department} tags={u.tags} small />{u.blocked ? " · заблокирован" : ""} · {lastSeen(u.last_seen_at, false)}</div>
+                <div className="sub"><UserTags department={u.department} tags={u.tags} small />{u.blocked ? " · заблокирован" : ""}{u.phone ? ` · ${u.phone}` : ""} · {lastSeen(u.last_seen_at, false)}</div>
               </div>
             </div>
             {open === u.id && (

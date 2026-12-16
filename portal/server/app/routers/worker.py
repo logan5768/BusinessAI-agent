@@ -448,10 +448,44 @@ async def requester(session: AsyncSession, user_id: int) -> User:
     return who
 
 
+class Basis(BaseModel):
+    quote: str = Field("", max_length=300)     # факт словами источника
+    message_id: int | None = None              # сообщение в группе, из которого факт
+
+
 class DmForm(BaseModel):
     requester_id: int
     to_user_id: int
     text: str = Field(..., min_length=1, max_length=C.MAX_TEXT)
+    basis: Basis | None = None
+
+
+async def basis_payload(session: AsyncSession, w: Worker, who: User, other: User, basis: Basis | None) -> dict | None:
+    """Повод сообщения «через Кота»: цитата и откуда — сообщение в группе (ссылка, только если получатель
+    сам видит этот топик) или личное поручение отправителя."""
+    if basis is None:
+        return None
+    quote = " ".join(basis.quote.split())[:200]
+    if basis.message_id:
+        msg = await session.get(Message, basis.message_id)
+        chat = await session.get(Chat, msg.chat_id) if msg and msg.deleted_at is None else None
+        topic = await session.get(Topic, msg.topic_id) if msg and msg.topic_id else None
+        if chat is not None and A.group_readable(w.level, chat, topic):
+            author = await session.get(User, msg.sender_id) if msg.sender_id else None
+            place = f"{chat.title} › {topic.title}" if topic else chat.title
+            if author and quote.lower().startswith(author.full_name.lower()):   # имя и так в источнике
+                quote = quote[len(author.full_name):].lstrip(" :—-").strip()
+                quote = quote[:1].upper() + quote[1:]
+            out = {"quote": quote or (msg.text or "")[:150], "source": f"{author.full_name if author else ''}, {place}, "
+                   f"{msg.created_at.astimezone():%d.%m}".strip(", ")}
+            try:
+                await C.membership(session, other, chat.id)
+                if C.inbox_visible(other, topic, msg):
+                    out["link"] = {"chat_id": chat.id, "topic_id": topic.id if topic else None, "message_id": msg.id}
+            except HTTPException:
+                pass   # получатель этот топик не видит — только цитата, без ссылки
+            return out
+    return {"quote": quote, "source": f"{who.full_name}, личное поручение"} if quote else None
 
 
 @router.post("/dm")
@@ -465,8 +499,11 @@ async def send_dm(form: DmForm, w: Worker = Depends(worker), session: AsyncSessi
     chat = await C.dm_chat(session, who, other)
     await session.commit()
     # честно: у сообщения пометка «отправлено через помощника» — его текст подготовил ИИ
-    msg = await C.send_message(session, who, chat, None, text=form.text,
-                               extra={"via": {"name": w.user.full_name, "level": w.level}})
+    via = {"name": w.user.full_name, "level": w.level}
+    basis = await basis_payload(session, w, who, other, form.basis)
+    if basis:
+        via["basis"] = basis
+    msg = await C.send_message(session, who, chat, None, text=form.text, extra={"via": via})
     return {"chat_id": chat.id, "id": msg.id}
 
 

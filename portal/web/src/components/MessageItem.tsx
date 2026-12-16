@@ -158,7 +158,6 @@ function closedHints(): number[] {
 function Hint({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
   const hint = (m.extra as { hint?: { text: string; by: string; level?: number } } | null)?.hint;
   const [closed, setClosed] = useState(() => closedHints().includes(m.id));
-  const emoji = useStore((s) => s.company?.assistants?.[String(hint?.level || 1)]?.emoji);
   if (!hint || closed || m.kind === "deleted") return null;
   function close() {
     setClosed(true);
@@ -168,7 +167,7 @@ function Hint({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
     <div className={`hint-row ${out ? "out" : ""} ${group && !out ? "with-avatar" : ""}`}>
       <div className="kot-hint">
         <div className="kot-hint-head">
-          <span>{emoji || "🐱"} {hint.by} · подсказка</span>
+          <KotLabel level={hint.level} name={hint.by} note="подсказка" />
           <button aria-label="Закрыть подсказку" onClick={close}>×</button>
         </div>
         <div className="kot-hint-text"><Markdown text={hint.text} /></div>
@@ -187,7 +186,6 @@ interface Offer {
  *  (сервер не отдаёт его остальным). Карточка в стиле подсказки, кнопки «Напомнить» / «Не надо». */
 function OfferCard({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
   const offer = (m.extra as { offer?: Offer } | null)?.offer;
-  const emoji = useStore((s) => s.company?.assistants?.[String(offer?.level || 1)]?.emoji);
   const [busy, setBusy] = useState(false);
   if (!offer || offer.status === "declined" || m.kind === "deleted") return null;
   async function answer(accept: boolean) {
@@ -205,7 +203,7 @@ function OfferCard({ m, group, out }: { m: Message; group: boolean; out: boolean
   return (
     <div className={`hint-row ${out ? "out" : ""} ${group && !out ? "with-avatar" : ""}`}>
       <div className="kot-hint offer">
-        <div className="kot-hint-head"><span>{emoji || "🐱"} {offer.by} · подсказка</span></div>
+        <div className="kot-hint-head"><KotLabel level={offer.level} name={offer.by} note="подсказка" /></div>
         {offer.status === "accepted" ? (
           <div className="kot-hint-text">⏰ Напомню {names} — {when}: «{offer.text}»</div>
         ) : (
@@ -235,6 +233,12 @@ interface Props {
   onQuote: (id: number) => void;
 }
 
+/** Подпись помощника — одна на весь портал: его эмодзи (как на аватаре) и имя, синим; note — «подсказка». */
+function KotLabel({ level, name, note }: { level?: number | null; name: string; note?: string }) {
+  const emoji = useStore((s) => s.company?.assistants?.[String(level || 1)]?.emoji);
+  return <span className="kot-label"><span className="kot-emoji">{emoji || "🐱"}</span>{name}{note && <span className="kot-note"> · {note}</span>}</span>;
+}
+
 // Нажатие на имя или аватар автора в группе — личный чат с ним (как в Telegram).
 function useOpenDm() {
   const nav = useNavigate();
@@ -251,6 +255,7 @@ function useOpenDm() {
 
 function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOpenMedia, onQuote }: Props) {
   const openDm = useOpenDm();
+  const nav = useNavigate();
   const me = useStore((s) => s.me);
   const press = useLongPress((x, y) => onMenu(m, x, y));
   const tagColor = useTagColor();
@@ -265,8 +270,10 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
   const mediaOnly = media.length > 0 && !m.text && !files.length && !voices.length && !m.reply_to && !m.forward;
   const deleted = m.kind === "deleted";
   // сообщение, которое по просьбе отправителя подготовил и отправил ИИ помощник — не скрываем этого
-  const via = (m.extra as { via?: { name: string; level?: number } } | null)?.via;
-  const viaEmoji = via ? useStore.getState().company?.assistants?.[String(via.level || 1)]?.emoji : undefined;
+  const via = (m.extra as { via?: {
+    name: string; level?: number;
+    basis?: { quote: string; source: string; link?: { chat_id: number; topic_id: number | null; message_id: number } };
+  } } | null)?.via;
 
   // Кнопки помощника — тихо: сделанное строками с ссылкой «Отменить», оценка — серыми значками у времени.
   // Остальные (черновики и т. п.) — как обычные кнопки под сообщением.
@@ -304,7 +311,10 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
         </div>
       )}
       <div className={`bubble ${mediaOnly ? "media-only" : ""} ${jumbo && jumbo <= 3 ? "jumbo" : ""} ${highlight ? "highlight" : ""} ${(via || m.sender?.assistant) && !deleted ? "kot-look" : ""}`} {...press}>
-        {showSender && !out && m.sender && !mediaOnly && (
+        {showSender && !out && m.sender?.assistant && !mediaOnly && (
+          <div className="via"><KotLabel level={m.sender.assistant_level} name={m.sender.name} /></div>
+        )}
+        {showSender && !out && m.sender && !m.sender.assistant && !mediaOnly && (
           <div className={`sender ${m.sender.assistant ? "" : "to-dm"}`}
                title={m.sender.assistant ? undefined : `Написать лично: ${m.sender.name}`}
                onClick={(e) => { if (m.sender && !m.sender.assistant) { e.stopPropagation(); openDm(m.sender.id); } }}
@@ -315,9 +325,20 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
         )}
         {via && !deleted && (
           <div className="via" title={`Отправлено через ${via.name} по просьбе отправителя`}>
-            <span className="via-emoji">{viaEmoji || "🐱"}</span> {via.name}
+            <KotLabel level={via.level} name={via.name} />
           </div>
         )}
+        {via?.basis && !deleted && (() => {
+          // повод: на каком факте Кот написал — серой строкой; сообщение в группе — ссылкой (если получатель его видит)
+          const b = via.basis, l = b.link;
+          const open = l ? () => nav(`/chat/${l.chat_id}?${l.topic_id ? `topic=${l.topic_id}&` : ""}msg=${l.message_id}`) : undefined;
+          return (
+            <div className={`via-basis ${open ? "link" : ""}`} onClick={(e) => { if (open) { e.stopPropagation(); open(); } }}
+                 title={open ? "Открыть сообщение" : undefined}>
+              {b.quote && <>«{b.quote}» — </>}{b.source}
+            </div>
+          );
+        })()}
         {m.forward && !deleted && <div className="fwd">Переслано от {m.forward.from}{m.forward.chat ? ` · ${m.forward.chat}` : ""}</div>}
         {m.reply_to && !deleted && (
           <div className="quote" onClick={() => onQuote(m.reply_to!.id)}>

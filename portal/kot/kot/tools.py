@@ -136,7 +136,8 @@ async def list_employees(ctx: Ctx, a: dict) -> str:
 
 async def search_files(ctx: Ctx, a: dict) -> str:
     found = ctx.house.search_files(a.get("query", ""))
-    return "\n".join(f"[файл {f['id']}] {f['filename']} — {f['place']}, {f['sender']}, {str(f['created_at'])[:10]}"
+    return "\n".join(f"[файл {f['id']}, ссылка #a{f['attachment_id']}] {f['filename']} — {f['place']}, {f['sender']}, "
+                     f"{str(f['created_at'])[:10]}"
                      + (f": …{f['snippet']}…" if f["snippet"] else "") for f in found) or "Файлов не нашлось."
 
 
@@ -251,10 +252,9 @@ async def make_document(ctx: Ctx, a: dict) -> str:
     except documents.DocError as e:
         raise ToolError(str(e)) from None
     name = documents.filename(a.get("filename") or a.get("title") or "", fmt)
-    in_group = (ctx.chat or {}).get("kind") == "group"
+    # без цитаты: рядом ответ помощника, который уже отвечает на просьбу, — вторая цитата только мешает
     await ctx.portal.send_file(ctx.chat["id"], (ctx.topic or {}).get("id"), name, data, mime,
-                               text=" ".join(str(a.get("caption") or "").split())[:500],
-                               reply_to_id=ctx.message_id if in_group else None)
+                               text=" ".join(str(a.get("caption") or "").split())[:500])
     return (f"Файл «{name}» отправлен в чат. Не пересказывай его содержимое целиком — "
             "одной фразой скажи, что в нём.")
 
@@ -336,7 +336,12 @@ async def draft_message(ctx: Ctx, a: dict) -> str:
         some = ", ".join(e["name"] for e in found[:8]) if found else "никого не нашёл"
         raise ToolError(f"Уточните, кому написать ({some}). Список — list_employees.")
     e = found[0]
-    r = await ctx.portal.send_dm(ctx.requester["id"], e["id"], text)
+    # повод — серой строкой под пометкой «через Кота»: факт словами источника и откуда он (сообщение в группе —
+    # ссылкой, если получатель его видит; иначе — «личное поручение» автора)
+    mid = a.get("basis_message_id") or (ctx.message_id if (ctx.chat or {}).get("kind") == "group" else None)
+    basis = {"quote": " ".join(str(a.get("basis") or "").split())[:200],
+             "message_id": int(mid) if str(mid or "").isdigit() else None}
+    r = await ctx.portal.send_dm(ctx.requester["id"], e["id"], text, basis=basis)
     ctx.house.add_done(ctx.request, "dm", {"to_id": e["id"], "to": e["name"], "text": text, "message_id": r["id"]},
                        ctx.requester["id"])
     return (f"Отправлено {e['name']} от имени автора запроса (с пометкой «через» тебя). Под ответом будет кнопка "
@@ -561,7 +566,12 @@ BASE: dict[str, Tool] = {
     "message_colleague": (draft_message, "Написать коллеге в личный чат — отправляется сразу, от имени автора запроса "
                       "с пометкой «через» тебя; под ответом будет «Отменить». Текст — его словами, коротко, без приветствий и подписи. "
                       "Сам ты личные чаты не читаешь.",
-                      obj(["to", "text"], to={"type": "string", "description": "кому: ФИО или имя и фамилия"}, text=S)),
+                      obj(["to", "text", "basis"], to={"type": "string", "description": "кому: ФИО или имя и фамилия"}, text=S,
+                          basis={"type": "string", "description": "повод: на каком факте основано сообщение — коротко, "
+                                 "словами источника, без имени автора (до 150 знаков), например «Фанеру привезут к 14:30». Покажется "
+                                 "получателю серой строкой со ссылкой на источник"},
+                          basis_message_id={"type": "integer", "description": "id сообщения в группе, откуда факт "
+                                            "(если нашёл его через read_messages/search_messages)"})),
     "set_reminder": (set_reminder, "Поставить напоминание автору запроса: в срок оно придёт ему в чат с тобой (с push). "
                      "Время — местное.",
                      obj(["text", "at"], text=S,

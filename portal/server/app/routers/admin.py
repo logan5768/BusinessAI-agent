@@ -110,8 +110,8 @@ async def revoke_invite(invite_id: int, admin: User = Depends(require_admin),
 
 def user_payload(u: User, with_devices: bool = False) -> dict:
     out = {"id": u.id, "full_name": u.full_name, "first_name": u.first_name, "last_name": u.last_name,
-           "department": u.department, "tags": u.tags, "level": u.level, "role": u.role, "blocked": u.blocked,
-           "created_at": u.created_at, "last_seen_at": u.last_seen_at}
+           "department": u.department, "phone": u.phone, "tags": u.tags, "level": u.level, "role": u.role,
+           "blocked": u.blocked, "created_at": u.created_at, "last_seen_at": u.last_seen_at}
     if with_devices:
         out["devices"] = [{"id": d.id, "user_agent": d.user_agent, "ip": d.ip, "created_at": d.created_at,
                            "last_seen_at": d.last_seen_at} for d in u.devices if d.revoked_at is None]

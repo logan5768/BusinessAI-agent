@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, qs } from "../api";
@@ -504,6 +504,15 @@ function Conversation({ chat, topic, forum }: { chat: ChatDetail; topic: Topic |
     const samePrev = prev && !newDay && near(prev, m);
     return { m, newDay, tail: !sameNext, first: !samePrev };
   }), [messages]);
+  // по дням: плашка даты прилипает к верху только в пределах своего дня и уступает место следующей
+  const days = useMemo(() => {
+    const out: { key: number; label: string; items: typeof items }[] = [];
+    for (const it of items) {
+      if (it.newDay || !out.length) out.push({ key: it.m.id, label: dayLabel(it.m.created_at), items: [] });
+      out[out.length - 1].items.push(it);
+    }
+    return out;
+  }, [items]);
 
   return (
     <>
@@ -539,15 +548,17 @@ function Conversation({ chat, topic, forum }: { chat: ChatDetail; topic: Topic |
                 ? "Отправьте документы сюда: их увидят только получатели." : "Сообщений пока нет"}
             </div>
           )}
-          {items.map(({ m, newDay, tail, first }) => (
-            <Fragment key={m.id}>
-              {newDay && <div className="day">{dayLabel(m.created_at)}</div>}
-              <MessageItem m={m} out={m.sender?.id === me.id} group={isGroup} first={first} tail={tail}
-                read={peerRead >= m.id} highlight={highlight === m.id}
-                onMenu={(mm, x, y) => setMenu({ m: mm, x, y })}
-                onOpenMedia={(a, all) => setLightbox({ items: all, index: all.indexOf(a) })}
-                onQuote={jumpTo} />
-            </Fragment>
+          {days.map((d) => (
+            <section className="day-group" key={d.key}>
+              <div className="day">{d.label}</div>
+              {d.items.map(({ m, tail, first }) => (
+                <MessageItem key={m.id} m={m} out={m.sender?.id === me.id} group={isGroup} first={first} tail={tail}
+                  read={peerRead >= m.id} highlight={highlight === m.id}
+                  onMenu={(mm, x, y) => setMenu({ m: mm, x, y })}
+                  onOpenMedia={(a, all) => setLightbox({ items: all, index: all.indexOf(a) })}
+                  onQuote={jumpTo} />
+              ))}
+            </section>
           ))}
         </div>
       </div>

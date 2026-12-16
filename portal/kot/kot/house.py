@@ -104,13 +104,13 @@ class House:
         if not words:
             return []
         out = []
-        for r in self.q("SELECT id, filename, place, sender, created_at, text FROM files ORDER BY id DESC"):
+        for r in self.q("SELECT id, attachment_id, filename, place, sender, created_at, text FROM files ORDER BY id DESC"):
             hay = f"{r['filename']} {r['place']} {r['text'] or ''}".casefold()
             score = sum(hay.count(w[:-2] if len(w) > 5 else w) for w in words)
             if score:
                 i = hay.find(words[0][:-2] if len(words[0]) > 5 else words[0])
                 snippet = (r["text"] or "")[max(0, i - 80): i + 160].replace("\n", " ") if i >= 0 else ""
-                out.append({"id": r["id"], "filename": r["filename"], "place": r["place"], "sender": r["sender"],
+                out.append({"id": r["id"], "attachment_id": r["attachment_id"], "filename": r["filename"], "place": r["place"], "sender": r["sender"],
                             "created_at": r["created_at"], "snippet": snippet, "score": score})
         return sorted(out, key=lambda x: -x["score"])[:limit]
 

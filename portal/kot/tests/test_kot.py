@@ -387,3 +387,24 @@ async def test_make_document_sends_file(people, make_kot):
     await drain(kot)
     files = [a["filename"] for m in await last_messages(emp, chat) for a in m.get("attachments") or []]
     assert {"Сотрудники.xlsx", "Сотрудники.docx", "Сотрудники.pdf"} <= set(files)
+
+
+async def test_message_via_kot_shows_basis(people, make_kot):
+    """Сообщение коллеге «через Кота» — с поводом: цитата факта и откуда (личное поручение автора)."""
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+
+    async def plan(prompt, ctx):
+        out, err = await call(ctx, "message_colleague", {"to": "Ольга Владелец", "text": "Фанеру привезут к 14:30",
+                                                         "basis": "Фанеру привезут к 14:30"})
+        assert not err, out
+        return "Готово."
+    engines.override = Script(plan)
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "напиши Ольге, что фанеру привезут к 14:30"})
+    await drain(kot)
+    dm = next(c for c in (await owner.get("/api/chats")).json() if c["kind"] == "dm")
+    msg = (await owner.get(f"/api/chats/{dm['id']}/messages")).json()["messages"][-1]
+    basis = msg["extra"]["via"]["basis"]
+    assert basis["quote"] == "Фанеру привезут к 14:30" and basis["source"].endswith("личное поручение")
+    assert "link" not in basis

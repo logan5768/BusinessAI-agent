@@ -126,7 +126,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="card-box">
-            <h4>Мой тег</h4>
+            <h4>Профиль</h4>
             <div className="kv">
               <div className="body">Тег<small>Один тег: отдел или должность. Топик отдела — с цветным шариком того же цвета</small></div>
               <TagPicker value={me.department} onPick={(name) => saveMe({ department: name })} />

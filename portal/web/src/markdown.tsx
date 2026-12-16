@@ -1,7 +1,8 @@
 // Разметка сообщений (как в мессенджерах): **жирный**, *курсив*, ~~зачёркнутый~~, `код`, ```блок кода```,
 // [текст](ссылка), # заголовок, - список, 1. список, > цитата. Сырой HTML не поддерживается — React всё экранирует,
-// ссылки — только http(s).
+// ссылки — только http(s) и источники в портале: [текст](#m123) — сообщение, [текст](#a45) — файл.
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import { Emojify } from "./emoji";
 
@@ -11,7 +12,7 @@ const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
 const INLINE = new RegExp(
   [
     "`([^`\\n]+)`",                                               // 1 код
-    "\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)",            // 2,3 ссылка
+    "\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^)\\s]+|#[ma]\\d+)\\)",  // 2,3 ссылка; #m123 / #a45 — источник в портале
     "\\*\\*(?=\\S)([^\\n]*?\\S)\\*\\*",                           // 4 жирный
     "__(?=\\S)([^\\n]*?\\S)__",                                   // 5 жирный
     "~~(?=\\S)([^\\n]*?\\S)~~",                                   // 6 зачёркнутый
@@ -37,6 +38,8 @@ function inline(text: string, key = "i"): ReactNode[] {
     if (at > last) out.push(...links(text.slice(last, at), `${key}${n++}`));
     const k = `${key}m${n++}`;
     if (m[1] !== undefined) out.push(<code key={k}>{m[1]}</code>);
+    else if (m[2] !== undefined && m[3].startsWith("#"))   // источник в портале: сообщение или файл — открыть, если есть доступ
+      out.push(<Link key={k} className="src-link" to={`/go/${m[3][1]}/${m[3].slice(2)}`}>{inline(m[2], k)}</Link>);
     else if (m[2] !== undefined) out.push(<a key={k} href={m[3]} target="_blank" rel="noreferrer noopener">{inline(m[2], k)}</a>);
     else if (m[4] !== undefined || m[5] !== undefined) out.push(<b key={k}>{inline(m[4] ?? m[5], k)}</b>);
     else if (m[6] !== undefined) out.push(<s key={k}>{inline(m[6], k)}</s>);
@@ -78,7 +81,7 @@ export function plain(text: string): string {
   return (text || "")
     .replace(/```/g, "")
     .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+|#[ma]\d+)\)/g, "$1")
     .replace(/\*\*(?=\S)([^\n]*?\S)\*\*|__(?=\S)([^\n]*?\S)__|~~(?=\S)([^\n]*?\S)~~/g, (_, a, b, c) => a ?? b ?? c)
     .replace(/(?<![\w*])\*(?=[^\s*])([^\n*]*?[^\s*])\*(?![\w*])/g, "$1")
     .replace(/^#{1,6}\s+/gm, "")

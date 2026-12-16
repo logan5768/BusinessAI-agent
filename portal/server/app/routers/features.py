@@ -29,6 +29,20 @@ async def visible_message(session: AsyncSession, user: User, message_id: int):
     return msg, chat, topic
 
 
+@router.get("/goto")
+async def goto(m: int | None = None, a: int | None = None, user: User = Depends(current_user),
+               session: AsyncSession = Depends(get_session)) -> dict:
+    """Ссылка на источник (в ответах помощника): сообщение (m) или файл (a) → где его открыть.
+    Только если сотрудник сам видит это сообщение; иначе — 404, как будто его нет."""
+    if a:
+        att = await session.get(Attachment, a)
+        m = att.message_id if att else None
+    if not m:
+        raise HTTPException(404, "Нет такого сообщения")
+    msg, chat, topic = await visible_message(session, user, m)
+    return {"chat_id": chat.id, "topic_id": topic.id if topic else None, "message_id": msg.id}
+
+
 async def payload(session: AsyncSession, msg: Message, user: User) -> dict:
     return (await C.messages_payload(session, [msg], user.id))[0]
 

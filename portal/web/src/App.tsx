@@ -1,10 +1,12 @@
 import { useEffect } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+
+import { api } from "./api";
 
 import ChatView from "./components/ChatView";
 import Reminders from "./components/Reminders";
 import Sidebar from "./components/Sidebar";
-import { Spinner, Asks, Toasts } from "./components/ui";
+import { Spinner, Asks, Toasts, toast } from "./components/ui";
 import Admin from "./pages/Admin";
 import Join from "./pages/Join";
 import SettingsPage from "./pages/Settings";
@@ -36,6 +38,7 @@ function Shell() {
       <main className="main">
         <Routes>
           <Route path="/chat/:id" element={<ChatView />} />
+          <Route path="/go/:kind/:id" element={<GoToSource />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="*" element={<div className="empty-main"><span>Выберите чат</span></div>} />
@@ -57,4 +60,18 @@ export default function App() {
       <Asks />
     </BrowserRouter>
   );
+}
+
+
+/** Ссылка на источник из ответа помощника (/go/m/123 — сообщение, /go/a/45 — файл): открыть чат на этом месте,
+ *  если у сотрудника есть доступ; иначе — сказать и вернуться. */
+function GoToSource() {
+  const { kind, id } = useParams();
+  const nav = useNavigate();
+  useEffect(() => {
+    api.get<{ chat_id: number; topic_id: number | null; message_id: number }>(`/api/goto?${kind === "a" ? "a" : "m"}=${id}`)
+      .then((r) => nav(`/chat/${r.chat_id}?${r.topic_id ? `topic=${r.topic_id}&` : ""}msg=${r.message_id}`, { replace: true }))
+      .catch(() => { toast("Источник недоступен: сообщение удалено или вам не видно"); nav(-1); });
+  }, [kind, id, nav]);
+  return <div className="empty-main"><span>Открываю…</span></div>;
 }
