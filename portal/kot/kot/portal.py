@@ -71,6 +71,10 @@ class Portal:
         await self._call("PATCH", f"/api/worker/messages/{message_id}",
                          json={"text": text, "buttons": buttons, "clear_buttons": clear_buttons})
 
+    async def create_event(self, requester_id: int, chat_id: int, title: str, starts_at: str, **fields) -> dict:
+        return await self._call("POST", "/api/worker/events", json={
+            "requester_id": requester_id, "chat_id": chat_id, "title": title, "starts_at": starts_at, **fields})
+
     async def hint(self, message_id: int, text: str) -> None:
         await self._call("POST", "/api/worker/hints", json={"message_id": message_id, "text": text})
 

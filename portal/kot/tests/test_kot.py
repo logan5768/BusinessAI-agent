@@ -226,3 +226,25 @@ async def test_hint_or_silence(people, make_kot):
 
 async def _const(text):
     return text
+
+
+async def test_event_from_request_with_button(people, make_kot):
+    (owner, mo), (emp, me) = people
+    kot = make_kot(1)
+
+    async def plan(prompt, ctx):
+        await call(ctx, "draft_event", {"title": "Привоз фанеры", "starts_at": "2030-05-14 15:00", "tags": ["Склад"]})
+        return "Готово, подтвердите кнопкой."
+    engines.override = Script(plan)
+    chat = await assistant_chat(emp, 1)
+    await emp.post(f"/api/chats/{chat}/messages", json={"text": "Добавь в календарь привоз фанеры"})
+    await drain(kot)
+    draft = (await last_messages(emp, chat))[-1]
+    assert draft["text"].startswith("📅 Событие") and "14.05.2030 15:00" in draft["text"]
+    assert draft["buttons"][0][0]["text"] == "✅ Добавить в календарь"
+    await press(emp, draft["id"], draft["buttons"][0][0]["data"])
+    await drain(kot)
+    assert (await last_messages(emp, chat))[-1]["text"].startswith("✅ Готово")
+    g = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    evs = (await emp.get(f"/api/chats/{g['id']}/events", params={"start": "2030-05-01T00:00:00Z", "end": "2030-06-01T00:00:00Z"})).json()
+    assert [(e["title"], e["tags"]) for e in evs] == [("Привоз фанеры", ["Склад"])]

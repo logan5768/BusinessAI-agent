@@ -213,6 +213,44 @@ async def delete_skill(ctx: Ctx, a: dict) -> str:
 
 # --- черновики ----------------------------------------------------------------------------------
 
+def _when(value, field: str):
+    """«2026-12-16 14:30» или «2026-12-16» (местное время) → datetime с часовым поясом."""
+    from datetime import datetime
+    s = str(value or "").strip().replace("T", " ")
+    for f in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s, f).astimezone(), f == "%Y-%m-%d"
+        except ValueError:
+            pass
+    raise ToolError(f"{field}: нужен формат «ГГГГ-ММ-ДД ЧЧ:ММ» (или «ГГГГ-ММ-ДД» для события на весь день).")
+
+
+async def draft_event(ctx: Ctx, a: dict) -> str:
+    title = " ".join(str(a.get("title") or "").split())
+    if not title or len(title) > 200:
+        raise ToolError("Нужно название события до 200 символов.")
+    if a.get("group"):
+        g, _ = await resolve(ctx, a.get("group"), need_topic=False)
+    else:   # по умолчанию — группа, где попросили, иначе общая группа
+        groups = await ctx.portal.topics()
+        here = (ctx.chat or {}).get("id") if (ctx.chat or {}).get("kind") == "group" else None
+        g = next((x for x in groups if x["id"] == here), None) or (groups[0] if groups else None)
+        if g is None:
+            raise ToolError("Нет групп с календарём.")
+    start, day = _when(a.get("starts_at"), "Начало")
+    end = _when(a.get("ends_at"), "Окончание")[0] if a.get("ends_at") else None
+    all_day = bool(a.get("all_day")) or day
+    when = start.strftime("%d.%m.%Y") + ("" if all_day else start.strftime(" %H:%M")) + \
+        (end.strftime("–%H:%M") if end and not all_day else "")
+    body = {"chat_id": g["id"], "where": g["title"], "title": title, "starts_at": start.isoformat(),
+            "ends_at": end.isoformat() if end else None, "all_day": all_day, "when": when,
+            "notes": str(a.get("notes") or "").strip()[:2000] or None,
+            "tags": [str(t) for t in a.get("tags") or []]}
+    ctx.house.add_draft(ctx.request, "event", body, ctx.requester["id"])
+    return (f"Черновик события «{title}» ({when}) в календаре «{g['title']}» готов — автор запроса добавит его кнопкой. "
+            "Обычный сотрудник ставит события только своим тегом (отделом); «для всех» — администратор.")
+
+
 async def draft_post(ctx: Ctx, a: dict) -> str:
     text = str(a.get("text") or "").strip()
     if not text or len(text) > 4000:
@@ -309,6 +347,15 @@ BASE: dict[str, Tool] = {
     "read_skill": (read_skill, "Прочитать навык (инструкцию) по имени.", obj(["name"], name=S)),
     "list_events": (list_events, "Календарь групп: события (собрания, сроки, праздники) с датой, временем и для кого.",
                     obj([], days={"type": "integer", "description": "на сколько дней вперёд, по умолчанию 60"})),
+    "draft_event": (draft_event, "Добавить событие в календарь группы: черновик с кнопкой «Добавить в календарь» "
+                    "(сотрудник подтверждает одним нажатием). Время — местное.",
+                    obj(["title", "starts_at"], title=S, group=GROUP,
+                        starts_at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ, или ГГГГ-ММ-ДД на весь день"},
+                        ends_at={"type": "string", "description": "ГГГГ-ММ-ДД ЧЧ:ММ, необязательно"},
+                        all_day={"type": "boolean"}, notes=S,
+                        tags={"type": "array", "items": S,
+                              "description": "для кого (теги); пусто — для всех (только администратор). "
+                                             "Обычному сотруднику — его отдел"})),
     "find_emoji": (find_emoji, "Найти эмодзи из набора портала (как на iPhone) по слову по-русски: «склад», «деньги», "
                    "«праздник». Иконки топиков и групп — только из этого набора.", obj(["query"], query=S)),
 }

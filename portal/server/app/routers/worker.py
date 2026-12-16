@@ -4,6 +4,7 @@
 недоступны обоим помощникам."""
 
 import hmac
+from datetime import datetime
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -392,3 +393,30 @@ async def new_topic(form: TopicForm, w: Worker = Depends(worker), session: Async
     t = await C.create_topic(session, chat, form.title, write_tags=form.write_tags, inbox_tags=form.inbox_tags,
                              assistant=form.assistant, loud=form.loud, icon=form.icon)
     return C.topic_payload(t)
+
+
+class EventForm(BaseModel):
+    requester_id: int
+    chat_id: int
+    title: str = Field(..., min_length=1, max_length=200)
+    starts_at: datetime
+    ends_at: datetime | None = None
+    all_day: bool = False
+    notes: str | None = None
+    tags: list[str] = []
+
+
+@router.post("/events")
+async def new_event(form: EventForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Событие в календаре группы от имени сотрудника, который попросил (и подтвердил кнопкой).
+    Права — как у самого сотрудника: участник группы, свои теги; «для всех» и чужие теги — администратор."""
+    from .. import calendar as K
+    who = await session.get(User, form.requester_id)
+    if who is None or who.blocked or who.assistant_level is not None:
+        raise HTTPException(404, "Нет такого сотрудника")
+    chat = await C.membership(session, who, form.chat_id)
+    if chat.kind != "group" or chat.level > w.level:
+        raise HTTPException(404, "Нет такой группы")
+    ev = await K.create(session, who, chat, title=form.title, starts_at=form.starts_at, ends_at=form.ends_at,
+                        all_day=form.all_day, notes=form.notes, tags=form.tags)
+    return {"id": ev.id}

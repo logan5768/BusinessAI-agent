@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime
 
 from .tools import Ctx
 
@@ -38,7 +38,14 @@ def system(info: dict, ctx: Ctx) -> str:
             "Навыки для всех сотрудников можно создать через save_skill, если об этом просят.")
     if ctx.can_structure:
         parts.append("Этот сотрудник — администратор: новые группы и топики готовь черновиками draft_group и draft_topic.")
-    parts.append(f"Сегодня {date.today():%d.%m.%Y}.")
+    now = datetime.now().astimezone()
+    days = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+    parts.append(f"Сейчас {now:%d.%m.%Y %H:%M}, {days[now.weekday()]} (местное время). «Через час», «завтра в 10» "
+                 "и т. п. считай от этого времени.")
+    parts.append("Будь деятельным: если просят что-то сделать и для этого есть инструмент — сделай (подготовь черновик "
+                 "с кнопкой), а не объясняй, как сделать вручную. Не хватает одной детали — возьми разумное значение "
+                 "и скажи, что его можно поправить кнопкой «Изменить». Отказывай, только если инструмента нет или нет прав, "
+                 "и тогда предложи, что можешь сделать сам.")
     parts.append("Память отдела «" + (ctx.dept or "Без отдела") + "»:\n" +
                  ("\n".join(f"{i}. {m}" for i, m in enumerate(memory, 1)) if memory else "(пока пусто)"))
     parts.append("Навыки:\n" + ("\n".join(f"• {n} — {d}" for n, d in skills) if skills else "(пока нет)"))

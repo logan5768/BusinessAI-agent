@@ -44,12 +44,17 @@ def answer_buttons(answer_id: int) -> list:
             [{"text": "👍 Полезно", "data": f"ok:{answer_id}"}, {"text": "👎 Не полезно", "data": f"bad:{answer_id}"}]]
 
 
-def draft_buttons(draft_id: int) -> list:
-    return [[{"text": "✅ Отправить", "data": f"draft:send:{draft_id}"}],
+def draft_buttons(draft_id: int, kind: str = "") -> list:
+    ok = {"event": "✅ Добавить в календарь", "group": "✅ Создать", "topic": "✅ Создать"}.get(kind, "✅ Отправить")
+    return [[{"text": ok, "data": f"draft:send:{draft_id}"}],
             [{"text": "✏️ Изменить", "data": f"draft:edit:{draft_id}"}, {"text": "❌ Отмена", "data": f"draft:cancel:{draft_id}"}]]
 
 
 def draft_preview(kind: str, body: dict) -> str:
+    if kind == "event":
+        who = ", ".join(body.get("tags") or []) or "все"
+        notes = f"\n{body['notes']}" if body.get("notes") else ""
+        return f"📅 Событие в календаре «{body['where']}»\n\n{body['title']}\n{body['when']} · для: {who}{notes}"
     if kind == "post":
         return f"📝 Черновик поста → {body['where']}\n\n{body['text']}"
     if kind == "poll":
@@ -272,10 +277,10 @@ class Kot:
                          preview_id: int | None = None) -> None:
         text = draft_preview(d["kind"], json.loads(d["body"]))
         if preview_id:
-            await self.portal.edit(preview_id, text=text, buttons=draft_buttons(d["id"]))
+            await self.portal.edit(preview_id, text=text, buttons=draft_buttons(d["id"], d["kind"]))
         else:
             preview_id = await self.portal.post(chat_id, text, topic_id, reply_to_id=reply_to,
-                                                buttons=draft_buttons(d["id"]))
+                                                buttons=draft_buttons(d["id"], d["kind"]))
         self.house.set_draft(d["id"], preview_id=preview_id, chat_id=chat_id, topic_id=topic_id or 0)
 
     async def on_draft_button(self, t: dict, action: str, draft_id: int) -> None:
@@ -313,6 +318,10 @@ class Kot:
                                    body.get("anonymous", False), body.get("multiple", False))
         elif kind == "group":
             await self.portal.create_group(requester_id, body["title"], body["level"], body.get("icon"))
+        elif kind == "event":
+            await self.portal.create_event(requester_id, body["chat_id"], body["title"], body["starts_at"],
+                                           ends_at=body.get("ends_at"), all_day=bool(body.get("all_day")),
+                                           notes=body.get("notes"), tags=body.get("tags") or [])
         elif kind == "topic":
             await self.portal.create_topic(requester_id, body["chat_id"], body["title"],
                                            write_tags=body.get("write_tags") or [], inbox_tags=body.get("inbox_tags") or [],
