@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { create } from "zustand";
 
 import { Emoji } from "../emoji";
@@ -67,14 +68,16 @@ export function Modal({ title, children, actions, onClose }: {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
-  return (
+  // поверх всего экрана: колонка топиков — отдельный слой, внутри неё окно оказалось бы под чатом
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog">
         {title && <h3>{title}</h3>}
         <div className="content">{children}</div>
         {actions && <div className="actions">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -97,11 +100,12 @@ export function Menu({ x, y, onClose, children }: { x: number; y: number; onClos
     ro.observe(el);
     return () => ro.disconnect();
   }, [x, y]);
-  return (
+  return createPortal(
     <>
       <div className="overlay clear" onMouseDown={onClose} onTouchStart={onClose} />
       <div className="menu" ref={ref} style={pos}>{children}</div>
-    </>
+    </>,
+    document.body,
   );
 }
 
