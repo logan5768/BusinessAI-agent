@@ -71,6 +71,9 @@ class Portal:
         await self._call("PATCH", f"/api/worker/messages/{message_id}",
                          json={"text": text, "buttons": buttons, "clear_buttons": clear_buttons})
 
+    async def hint(self, message_id: int, text: str) -> None:
+        await self._call("POST", "/api/worker/hints", json={"message_id": message_id, "text": text})
+
     async def delete(self, message_id: int) -> None:
         try:
             await self._call("DELETE", f"/api/worker/messages/{message_id}")

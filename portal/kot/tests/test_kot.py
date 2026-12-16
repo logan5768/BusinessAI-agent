@@ -46,8 +46,8 @@ async def test_answer_with_buttons_ok_more_bad(people, make_kot):
     answer2 = (await last_messages(emp, chat))[-1]
     await press(emp, answer2["id"], f"bad:{answer2['id']}")
     await drain(kot)
-    kinds = {m["id"]: m["kind"] for m in await last_messages(emp, chat, n=20)}
-    assert kinds[task2["id"]] == "deleted" and kinds[answer2["id"]] == "deleted"
+    ids = {m["id"] for m in await last_messages(emp, chat, n=20)}
+    assert task2["id"] not in ids and answer2["id"] not in ids
 
 
 async def _echo(prompt):
@@ -203,3 +203,26 @@ async def test_admin_creates_topic_via_level2(people, make_kot):
     group = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group")
     topics = {t["title"]: t for t in (await emp.get(f"/api/chats/{group['id']}")).json()["topics"]}
     assert topics["Отгрузки"]["icon"] == "🏭"
+
+
+async def test_hint_or_silence(people, make_kot):
+    (_, _), (emp, me) = people
+    kot = make_kot(1)
+    chat = next(c for c in (await emp.get("/api/chats")).json() if c["kind"] == "group" and c["level"] == 1)
+    detail = (await emp.get(f"/api/chats/{chat['id']}")).json()
+    topic = next(t["id"] for t in detail["topics"] if t["title"] == "Склад")
+    answers = iter(["По «Остатки.csv»: 6 листов.", "ПРОПУСК"])
+    engines.override = Script(lambda p, ctx: _const(next(answers)))
+    q1 = (await emp.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": topic, "text": "Сколько ПЭТ осталось?"})).json()
+    await drain(kot)
+    q2 = (await emp.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": topic, "text": "Кто идёт на обед?"})).json()
+    await drain(kot)
+    msgs = await last_messages(emp, chat["id"], topic)
+    by_id = {m["id"]: m for m in msgs}
+    assert by_id[q1["id"]]["extra"]["hint"]["text"] == "По «Остатки.csv»: 6 листов."
+    assert not (by_id[q2["id"]]["extra"] or {}).get("hint")
+    assert all(not m["sender"]["assistant"] for m in msgs)   # в чат Кот не пишет
+
+
+async def _const(text):
+    return text

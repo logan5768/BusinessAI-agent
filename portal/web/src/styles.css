@@ -184,6 +184,18 @@ a { color: var(--accent); }
 .msg-row.out .bubble { background: var(--bubble-out); }
 /* блок подряд идущих сообщений: внутри блока углы со стороны аватара мягче, у последнего — хвостик */
 .msg-row.first { margin-top: 6px; }
+/* подсказка Кота под вопросом коллеги: маленькая, не мешает ответу */
+.hint-row { display: flex; margin: 3px 0 2px; }
+.hint-row.with-avatar { padding-left: 40px; }
+.hint-row.out { justify-content: flex-end; }
+.kot-hint { max-width: min(340px, 80%); background: var(--bubble-in); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px; padding: 5px 9px 6px; font-size: 13px; line-height: 1.4; animation: kot-hint-in .25s ease-out; }
+.kot-hint-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--accent); font-size: 12px; }
+.kot-hint-head button { border: 0; background: none; color: var(--text2); font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.kot-hint-head button:hover { color: var(--text); }
+.kot-hint-text { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+@keyframes kot-hint-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .kot-hint { animation: none; } }
 .msg-row:not(.out):not(.first) .bubble { border-top-left-radius: 6px; }
 .msg-row:not(.out):not(.tail) .bubble { border-bottom-left-radius: 6px; }
 .msg-row.out:not(.first) .bubble { border-top-right-radius: 6px; }

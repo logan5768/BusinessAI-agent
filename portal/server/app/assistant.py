@@ -1,7 +1,9 @@
 """Очередь задач ИИ помощников и правила их доступа по уровню.
 
 Помощник уровня L получает:
-  task   — сообщения в своём чате с сотрудником и в топиках-«помощниках» групп уровня L;
+  task   — сообщения в своём чате с сотрудником и в топике-«помощнике» групп уровня L;
+  hint   — вопрос коллеги в обычном топике группы уровня L: помощник может тихо подсказать
+           (подсказка видна маленьким окошком под вопросом и не мешает коллегам ответить);
   button — нажатия кнопок под своими сообщениями;
   file   — новые файлы из групп своего уровня, чтобы сложить их в свой «домик»:
            уровень 1 — группы первого уровня (кроме топиков приёма документов);
@@ -10,6 +12,7 @@
 """
 
 import asyncio
+import re
 from collections import defaultdict
 from datetime import timedelta
 
@@ -53,6 +56,23 @@ def task_level(chat: Chat, topic: Topic | None) -> int | None:
     return None
 
 
+QUESTION = re.compile(r"\?\s*$|\?\s|^(кто|что|где|когда|как|какой|какая|какие|сколько|почему|зачем|есть ли|можно ли)\b",
+                      re.IGNORECASE)
+
+
+def is_question(text: str) -> bool:
+    text = (text or "").strip()
+    return len(text) >= 8 and bool(QUESTION.search(text))
+
+
+def hint_level(chat: Chat, topic: Topic | None, msg: Message) -> int | None:
+    """Вопрос в обычном топике группы — помощник уровня группы может подсказать.
+    Не в топике-помощнике (там он отвечает полностью) и не в приёме документов (это личное)."""
+    if chat.kind != "group" or topic is None or topic.assistant or topic.inbox_tags:
+        return None
+    return chat.level if msg.kind == "text" and is_question(msg.text) else None
+
+
 def file_level(chat: Chat, topic: Topic | None) -> int | None:
     if chat.kind != "group":
         return None
@@ -79,6 +99,9 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
     level = task_level(chat, topic)
     if level is not None and await C.assistant_user(session, level) is not None:
         await enqueue(session, level, "task", {"message_id": msg.id})
+    hlevel = hint_level(chat, topic, msg)
+    if hlevel is not None and await C.assistant_user(session, hlevel) is not None:
+        await enqueue(session, hlevel, "hint", {"message_id": msg.id})
     flevel = file_level(chat, topic)
     if flevel is not None:
         atts = (await session.scalars(select(Attachment.id).where(Attachment.message_id == msg.id))).all()
@@ -142,7 +165,7 @@ def place(chat: Chat, topic: Topic | None) -> dict:
 async def task_payload(session: AsyncSession, task: AssistantTask) -> dict | None:
     """Полные данные задачи. None — задача устарела (сообщение удалено)."""
     p = task.payload
-    if task.kind in ("task", "button"):
+    if task.kind in ("task", "button", "hint"):
         msg = await session.get(Message, p["message_id"])
         if msg is None or msg.deleted_at is not None:
             return None

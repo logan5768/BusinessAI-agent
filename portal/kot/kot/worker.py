@@ -4,6 +4,8 @@
            черновики постов, опросов, групп и топиков — отдельными сообщениями с кнопками
            «Отправить / Изменить / Отмена»; уточнение к ответу или черновику — тоже задача;
   button — нажатие кнопки под сообщением помощника (действует только автор запроса);
+  hint   — вопрос коллеги в обычном топике: короткая подсказка маленьким окошком под вопросом,
+           только если ответ точно есть в переписке или документах (иначе молчит);
   file   — новый файл из чатов своего уровня: копия в домик и индекс для поиска.
 """
 
@@ -20,6 +22,8 @@ from .tools import Ctx
 
 log = logging.getLogger("kot")
 MAX_LEN = 7900
+HINT_LEN = 400
+SKIP = "ПРОПУСК"
 ATTACH_TEXT = 15000
 
 
@@ -42,7 +46,7 @@ def draft_preview(kind: str, body: dict) -> str:
         return f"📊 Черновик опроса → {body['where']}\n\n{body['question']}\n{opts}\n({flags}{', несколько ответов' if body.get('multiple') else ''})"
     if kind == "group":
         return f"👥 Новая группа {body.get('icon') or ''} «{body['title']}», уровень доступа {body['level']}".replace("  ", " ")
-    rules = [r for r, on in (("оповещения", body.get("loud")), ("помощник отвечает", body.get("assistant")),
+    rules = [r for r, on in (("оповещения", body.get("loud")),
                              ("пишут только: " + ", ".join(body.get("write_tags") or []), body.get("write_tags")),
                              ("приём документов для: " + ", ".join(body.get("inbox_tags") or []), body.get("inbox_tags"))) if on]
     return f"{body.get('icon') or '#️⃣'} Новый топик «{body['title']}» в «{body['where']}»" + (f"\n{'; '.join(rules)}" if rules else "")
@@ -97,6 +101,8 @@ class Kot:
             await self.on_task(t)
         elif t["kind"] == "button":
             await self.on_button(t)
+        elif t["kind"] == "hint":
+            await self.on_hint(t)
         elif t["kind"] == "file":
             await self.on_file(t)
 
@@ -155,6 +161,29 @@ class Kot:
         answer_id = await self.portal.post(chat_id, f"⏳ {self.info.get('name', 'Помощник')} думает…", topic_id,
                                            reply_to_id=msg["id"])
         await self.answer(t, answer_id, prompt, msg["id"])
+
+    async def on_hint(self, t: dict) -> None:
+        """Тихая подсказка: без «печатает…» и без сообщения в чате — окошко под вопросом."""
+        msg = t["message"]
+        text = (msg.get("text") or "").strip()
+        if not text:
+            return
+        prompt = (f"Вопрос от: {prompts.describe(t)}\n\nКоллега спросил в общем чате:\n{text}\n\n"
+                  "Тебя не звали: на вопрос ответят коллеги. Подскажи, только если точный ответ есть в переписке, "
+                  "документах или календаре — найди его инструментами. Ответ — 1–2 коротких предложения "
+                  f"(до {HINT_LEN // 2} символов), со ссылкой, где это сказано. Без приветствий и черновиков. "
+                  f"Если точного ответа нет, вопрос адресован конкретному человеку, личный или риторический — "
+                  f"ответь одним словом: {SKIP}")
+        ctx = self.ctx(t)
+        try:
+            out = (await engines.ask(prompt, prompts.system(self.info, ctx), ctx) or "").strip()
+        except Exception as e:  # noqa: BLE001 — подсказка необязательна
+            log.warning("hint failed: %s", e)
+            return
+        if not out or SKIP in out.upper():
+            return
+        with suppress(PortalError):
+            await self.portal.hint(msg["id"], out[:HINT_LEN])
 
     async def answer(self, t: dict, answer_id: int, prompt: str, task_id: int) -> None:
         chat_id, topic_id = self.place(t)
@@ -266,7 +295,7 @@ class Kot:
         elif kind == "topic":
             await self.portal.create_topic(requester_id, body["chat_id"], body["title"],
                                            write_tags=body.get("write_tags") or [], inbox_tags=body.get("inbox_tags") or [],
-                                           assistant=bool(body.get("assistant")), loud=bool(body.get("loud")),
+                                           loud=bool(body.get("loud")),
                                            icon=body.get("icon"))
 
     async def edit_draft(self, t: dict, draft_id: int, change: str) -> None:

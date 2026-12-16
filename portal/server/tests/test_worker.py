@@ -253,3 +253,28 @@ async def test_one_assistant_chat_switches_with_level(owner, make_client, kot):
     assert [t["message"]["text"] for t in await tasks(k1)] == ["обычный вопрос"]
     assert (await k1.get(f"/api/worker/files/{secret_att}")).status_code == 404
     assert (await k2.get(f"/api/worker/files/{secret_att}")).status_code == 404   # чат уже не его
+
+
+async def test_hint_under_question(owner, make_client, kot):
+    (a, ma), (b, mb), _ = await people(owner, make_client)
+    k1, k2 = kot(1), kot(2)
+    await tasks(k1)
+    await tasks(k2)
+    chat = await main_group(a)
+    sklad = await topic_id(a, chat["id"], "Склад")
+    docs = await topic_id(a, chat["id"], "Документы")
+    await a.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": sklad, "text": "Всем привет"})
+    q = (await a.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": sklad, "text": "Сколько ПЭТ осталось?"})).json()
+    await a.post(f"/api/chats/{chat['id']}/messages", json={"topic_id": docs, "text": "Где мой больничный?"})
+    got = await tasks(k1)
+    assert [(t["kind"], t["message"]["id"]) for t in got] == [("hint", q["id"])]   # не приветствие, не приём документов
+    assert await tasks(k2) == []
+
+    assert (await k2.post("/api/worker/hints", json={"message_id": q["id"], "text": "x"})).status_code == 404
+    r = await k1.post("/api/worker/hints", json={"message_id": q["id"], "text": "6 листов ПЭТ 1,5 мм"})
+    assert r.status_code == 200
+    msgs = (await b.get(f"/api/chats/{chat['id']}/messages", params={"topic_id": sklad})).json()["messages"]
+    m = next(m for m in msgs if m["id"] == q["id"])
+    assert m["extra"]["hint"]["text"] == "6 листов ПЭТ 1,5 мм" and m["kind"] == "text"
+    assert len(msgs) == 2   # подсказка — не отдельное сообщение
+    assert (await main_group(b))["unread"] == 2

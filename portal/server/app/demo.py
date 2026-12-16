@@ -490,6 +490,9 @@ async def seed_demo(session: AsyncSession) -> bool:
     w.next_day()
     await w.say(igor, main, t["Общий"], "Всем доброго дня. Совещание в 11:00")
     pet = await w.say(maria, main, t["Производство"], "Сколько на производстве ПЭТ 2 или 1,5 мм? Мне всё равно — это на меню.")
+    if bot1 is not None:   # подсказка Кота под вопросом — до того, как ответил коллега
+        pet.extra = {"hint": {"text": "В «Остатки.csv» от понедельника: 2 листа ПЭТ 2 мм и 6 листов ПЭТ 1,5 мм.",
+                              "by": bot1.full_name, "level": 1}}
     await w.say(igor, main, t["Производство"], "2 листа ПЭТ-2, 6 листов ПЭТ-1,5", reply_to_id=pet.id)
     work = await w.say(maria, main, t["Производство"], "Завтра пускаем на печать и резку подвесы из пластика — как раз работа")
     await w.react(work, [(igor, "👍"), (sergey, "👍")])
@@ -608,6 +611,23 @@ async def _answer(chat_id: int, topic_id: int | None, reply_to: int, level: int)
                                  check=False, run_hooks=False)
 
 
+DEMO_HINT = "Демо: здесь Кот коротко подсказал бы ответ из переписки и документов — если он там есть."
+
+
+async def _hint(message_id: int, level: int) -> None:
+    await asyncio.sleep(1.5)
+    async with db.Session() as session:
+        msg = await session.get(Message, message_id)
+        bot = await C.assistant_user(session, level)
+        if msg is None or msg.deleted_at is not None or bot is None:
+            return
+        msg.extra = {**(msg.extra or {}), "hint": {"text": DEMO_HINT, "by": bot.full_name, "level": level}}
+        await session.commit()
+        chat = await session.get(Chat, msg.chat_id)
+        topic = await session.get(Topic, msg.topic_id) if msg.topic_id else None
+        await C.broadcast(session, chat, topic, msg, "message_updated")
+
+
 _tasks: set = set()
 
 
@@ -615,13 +635,18 @@ async def on_message(session: AsyncSession, msg: Message, chat: Chat, topic: Top
     sender = await session.get(User, msg.sender_id) if msg.sender_id else None
     if sender is None or sender.assistant_level is not None or msg.kind == "service":
         return
+    from . import assistant as A
     if chat.kind == "assistant":
         level = chat.level
     elif topic is not None and topic.assistant and chat.kind == "group":
         level = chat.level
     else:
+        hlevel = A.hint_level(chat, topic, msg)
+        if hlevel is not None and not A.connected(hlevel):
+            task = asyncio.create_task(_hint(msg.id, hlevel))
+            _tasks.add(task)
+            task.add_done_callback(_tasks.discard)
         return
-    from . import assistant as A
     if A.connected(level):   # настоящий ИИ помощник подключён — он и ответит
         return
     task = asyncio.create_task(_answer(chat.id, topic.id if topic else None, msg.id, level))

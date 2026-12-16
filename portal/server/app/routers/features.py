@@ -259,7 +259,8 @@ async def forward(message_id: int, form: ForwardForm, user: User = Depends(curre
                                width=a.width, height=a.height, duration=a.duration, position=a.position))
     fwd = msg.forward or {"from": sender.full_name if sender else "", "chat": title}
     new = await C.send_message(session, user, dst, topic, text=msg.text, kind=msg.kind, forward=fwd,
-                               extra=msg.extra, attachments=atts, check=False)
+                               extra={k: v for k, v in (msg.extra or {}).items() if k != "hint"} or None,
+                               attachments=atts, check=False)
     return await payload(session, new, user)
 
 

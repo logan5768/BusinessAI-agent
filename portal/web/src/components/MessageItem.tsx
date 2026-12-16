@@ -155,6 +155,34 @@ function PollView({ m }: { m: Message }) {
   );
 }
 
+const CLOSED_KEY = "hints-closed";
+function closedHints(): number[] {
+  try { return JSON.parse(localStorage.getItem(CLOSED_KEY) || "[]"); } catch { return []; }
+}
+
+/** Подсказка Кота к вопросу коллеги: маленькая карточка под сообщением, закрывается крестиком. */
+function Hint({ m, group, out }: { m: Message; group: boolean; out: boolean }) {
+  const hint = (m.extra as { hint?: { text: string; by: string; level?: number } } | null)?.hint;
+  const [closed, setClosed] = useState(() => closedHints().includes(m.id));
+  const emoji = useStore((s) => s.company?.assistants?.[String(hint?.level || 1)]?.emoji);
+  if (!hint || closed || m.kind === "deleted") return null;
+  function close() {
+    setClosed(true);
+    try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedHints(), m.id].slice(-300))); } catch { /* без памяти */ }
+  }
+  return (
+    <div className={`hint-row ${out ? "out" : ""} ${group && !out ? "with-avatar" : ""}`}>
+      <div className="kot-hint">
+        <div className="kot-hint-head">
+          <span>{emoji || "🐱"} {hint.by} · подсказка</span>
+          <button aria-label="Закрыть подсказку" onClick={close}>×</button>
+        </div>
+        <div className="kot-hint-text">{linkify(hint.text)}</div>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   m: Message;
   out: boolean;
@@ -198,7 +226,7 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
     }
   }
 
-  return (
+  return (<>
     <div className={`msg-row ${out ? "out" : ""} ${tail ? "tail" : ""} ${first ? "first" : ""}`} data-mid={m.id}>
       {!out && group && (
         <div className="avatar-slot">
@@ -256,7 +284,8 @@ function MessageItem({ m, out, group, first, tail, read, highlight, onMenu, onOp
         )}
       </div>
     </div>
-  );
+    <Hint m={m} group={group} out={out} />
+  </>);
 }
 
 export default memo(MessageItem);

@@ -270,6 +270,24 @@ async def delete(message_id: int, w: Worker = Depends(worker), session: AsyncSes
     return {"ok": True}
 
 
+class HintForm(BaseModel):
+    message_id: int
+    text: str = Field(..., min_length=1, max_length=600)
+
+
+@router.post("/hints")
+async def hint(form: HintForm, w: Worker = Depends(worker), session: AsyncSession = Depends(get_session)) -> dict:
+    """Подсказка к вопросу коллеги: не отдельное сообщение, а маленькое окошко под вопросом."""
+    msg, chat, topic = await own(session, w, form.message_id)
+    if A.hint_level(chat, topic, msg) != w.level:
+        raise HTTPException(404, "Нет такого вопроса")
+    msg.extra = {**(msg.extra or {}), "hint": {"text": form.text.strip(), "by": w.user.full_name,
+                                               "level": w.level}}
+    await session.commit()
+    await C.broadcast(session, chat, topic, msg, "message_updated")
+    return {"ok": True}
+
+
 class PollForm(BaseModel):
     chat_id: int
     topic_id: int | None = None

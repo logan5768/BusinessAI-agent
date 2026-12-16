@@ -110,10 +110,6 @@ export function TopicEditor({ groupId, topic, onDone, onClose }: {
         <div className="body">Оповещения<small>push у всех участников</small></div>
         <Toggle on={!!t.loud} onChange={(v) => setT({ ...t, loud: v })} />
       </div>
-      <div className="kv" style={{ padding: "12px 0 0" }}>
-        <div className="body">Здесь отвечает ИИ помощник</div>
-        <Toggle on={!!t.assistant} onChange={(v) => setT({ ...t, assistant: v })} />
-      </div>
       <TagPicker label="Писать могут только (пусто — все)" value={t.write_tags || []} options={tags} onChange={(v) => setT({ ...t, write_tags: v })} />
       <TagPicker label="Приём документов: сообщения видят только автор и (пусто — обычный топик)" value={t.inbox_tags || []} options={tags} onChange={(v) => setT({ ...t, inbox_tags: v })} />
     </Modal>

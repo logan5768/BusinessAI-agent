@@ -274,7 +274,7 @@ async def draft_topic(ctx: Ctx, a: dict) -> str:
     if not title:
         raise ToolError("Нужно название топика.")
     g, _ = await resolve(ctx, a.get("group"), need_topic=False)
-    rules = {k: a.get(k) or ([] if k.endswith("tags") else False) for k in ("write_tags", "inbox_tags", "assistant", "loud")}
+    rules = {k: a.get(k) or ([] if k.endswith("tags") else False) for k in ("write_tags", "inbox_tags", "loud")}
     rules["icon"] = await check_icon(ctx, a.get("icon"))
     ctx.house.add_draft(ctx.request, "topic", {"chat_id": g["id"], "title": title, "where": g["title"], **rules},
                         ctx.requester["id"])
@@ -332,7 +332,7 @@ STRUCTURE: dict[str, Tool] = {
                     obj(["title", "level"], title=S, level={"type": "integer", "description": "1 или 2"}, icon=ICON)),
     "draft_topic": (draft_topic, "Черновик нового топика в группе (создаёт администратор кнопкой).",
                     obj(["group", "title"], group=GROUP, title=S, icon=ICON, write_tags={"type": "array", "items": S},
-                        inbox_tags={"type": "array", "items": S}, assistant={"type": "boolean"}, loud={"type": "boolean"})),
+                        inbox_tags={"type": "array", "items": S}, loud={"type": "boolean"})),
 }
 
 
