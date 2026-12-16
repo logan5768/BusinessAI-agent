@@ -11,7 +11,7 @@ from . import AIError
 MAX_STEPS = 12
 
 
-async def ask(prompt: str, system: str, ctx: Ctx) -> str:
+async def ask(prompt: str, system: str, ctx: Ctx, on_step=None) -> str:
     base = (os.environ.get("AI_API_BASE_URL") or "").rstrip("/")
     key, model = os.environ.get("AI_API_KEY") or "", os.environ.get("AI_API_MODEL") or ""
     if not (base and key and model):

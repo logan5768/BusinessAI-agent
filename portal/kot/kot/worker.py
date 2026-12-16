@@ -215,11 +215,18 @@ class Kot:
                 await self.portal.typing(chat_id, topic_id)
             await asyncio.sleep(4)
 
-    async def think(self, t: dict, prompt: str, request: str) -> str:
+    async def think(self, t: dict, prompt: str, request: str, answer_id: int | None = None) -> str:
         ctx = self.ctx(t, request)
         typing = asyncio.create_task(self._typing(t))
+
+        async def on_step(kind: str) -> None:
+            # долгий шаг — показать в «думает…», чтобы не казалось, что помощник завис
+            if kind == "web" and answer_id:
+                with suppress(PortalError):
+                    await self.portal.edit(answer_id, text=f"🔎 {self.info.get('name', 'Помощник')} ищет в интернете… "
+                                                          "Это займёт 1–3 минуты.")
         try:
-            return await engines.ask(prompt, prompts.system(self.info, ctx), ctx)
+            return await engines.ask(prompt, prompts.system(self.info, ctx), ctx, on_step)
         finally:
             typing.cancel()
 
@@ -323,7 +330,7 @@ class Kot:
         chat_id, topic_id = self.place(t)
         request = uuid.uuid4().hex
         try:
-            text = await self.think(t, prompt, request)
+            text = await self.think(t, prompt, request, answer_id)
         except Exception as e:  # noqa: BLE001
             log.error("ai failed: %s", e)
             with suppress(PortalError):
